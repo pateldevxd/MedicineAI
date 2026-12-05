@@ -47,6 +47,9 @@ Data: the ePillID dataset (13,532 images, 4,902 pill types), using the official 
 
 Validation progress in the current run:
 
+![Training curve: validation accuracy and ranking quality per epoch](docs/images/training_curve.png)
+
+
 | Epoch | 0 | 2 | 4 | 6 | 10 | 14 | 16 | 20 |
 |---|---|---|---|---|---|---|---|---|
 | Top-1 | 12.6% | 39.9% | 53.4% | 65.0% | 74.3% | 79.7% | 82.3% | 83.1% |
@@ -80,6 +83,7 @@ MedicineAI/
 │                             #   (AMP, resumable checkpoints, OOM fix, modern-stack port)
 ├── scripts/
 │   ├── train_jetson.sh            # launch / resume a training run in tmux (per-run logs + telemetry)
+│   ├── summarize_run.py           # per-epoch metrics table + training-curve figure from a run's logs
 │   ├── evaluate_trained_model.py  # standalone two-sided retrieval evaluation of a checkpoint
 │   ├── extract_features.py        # ImageNet ResNet50 embeddings (baseline)
 │   ├── build_faiss_index.py       # FAISS inner-product index over embeddings
