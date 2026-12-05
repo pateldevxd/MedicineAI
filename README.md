@@ -96,7 +96,7 @@ cd MedicineAI
 python3 -m venv .venv && source .venv/bin/activate
 # Jetson: install PyTorch from the Jetson AI Lab index (JetPack 6, CUDA 12.6)
 pip install torch==2.8.0 torchvision==0.23.0 --index-url https://pypi.jetson-ai-lab.io/jp6/cu126
-pip install numpy==1.26.4 pandas scipy scikit-learn matplotlib pillow tqdm imgaug annoy faiss-cpu opencv-python-headless==4.10.0.84
+pip install -r requirements.txt
 
 # Download the ePillID data (see the upstream repo) into datasets/ePillID/ePillID_data/
 scripts/train_jetson.sh                       # new run (batch 32, AMP); prints the run directory

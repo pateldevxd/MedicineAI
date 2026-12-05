@@ -1,0 +1,29 @@
+# Verified on NVIDIA Jetson Orin NX 8GB, JetPack 6.2 (L4T R36.4.3), CUDA 12.6, Python 3.10.12.
+#
+# On Jetson, install PyTorch first from the Jetson AI Lab index (desktop wheels are not CUDA-enabled on aarch64):
+#   pip install torch==2.8.0 torchvision==0.23.0 --index-url https://pypi.jetson-ai-lab.io/jp6/cu126
+# then:
+#   pip install -r requirements.txt
+
+torch==2.8.0
+torchvision==0.23.0
+
+# numpy is pinned to 1.x: imgaug 0.4.0 and faiss-cpu 1.16 builds expect the 1.x ABI
+numpy==1.26.4
+pandas==2.3.3
+scipy==1.15.3
+scikit-learn==1.7.2
+scikit-image==0.25.2
+matplotlib==3.10.9
+pillow==12.3.0
+tqdm==4.70.1
+
+# augmentation (benchmark training pipeline)
+imgaug==0.4.0
+# headless 4.10 is numpy-1.x compatible; do not also install opencv-python>=5 (requires numpy>=2)
+opencv-python-headless==4.10.0.84
+
+# retrieval / evaluation
+faiss-cpu==1.16.0
+annoy==1.17.3
+graphviz==0.21
