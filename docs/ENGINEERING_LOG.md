@@ -1,0 +1,70 @@
+# Engineering Log
+
+## 2026-11-27 – 2026-11-28: Setup and baseline
+
+- Jetson Orin NX 8 GB set up with JetPack 6.2, CUDA 12.6, cuDNN 9.3, and PyTorch 2.8 / torchvision 0.23 from the Jetson AI Lab wheels.
+- ePillID data downloaded and validated:
+  - 13,532 images and 4,902 pill types (2–7 images each). No missing files.
+  - Consumer photos: `fcn_mix_weight/dc_224` (3,728).
+  - References: `dr_224` (2,000) and `segmented_nih_pills_224` (7,804), 9,804 in total, i.e. 2 per type (front/back).
+  - The 5 folds split only the consumer images (746/746/746/745/745, 192 types each, no overlap).
+- Baseline: frozen ImageNet ResNet50 (2048-d) with a FAISS `IndexFlatIP` over all 13,532 images.
+  - Leave-one-out: top-1 16.5%, top-5 31.7%.
+  - One held-out query per class: top-1 14.9%, top-5 29.7%.
+- Benchmark ported from Azure ML / Python 3.6:
+  - `LocalRun` CSV logger.
+  - Shim for the scikit-learn 0.19 LabelEncoder pickle.
+  - NumPy aliases for imgaug.
+  - `.view` → `.reshape`.
+  - Guard in the triplet selector for batches with no valid pairs.
+
+## 2026-12-04: First fine-tuning attempts
+
+| Run | Config | Outcome |
+|---|---|---|
+| `…_202612042045` | batch 8, 5 epochs | All epochs finished (val micro-AP 0.0012 → 0.0060). The process was then killed during holdout evaluation. No weights were saved, because checkpointing was only added later. |
+| `…_202612042201` | batch 4, 5 epochs | Finished. Val micro-AP fell from 0.0029 to 0.0006. |
+
+An earlier evaluation script reported two-side top-1 = **0.007987** (0.8%). This was mistakenly quoted as 79.87%.
+
+## 2026-12-05: Audit, diagnosis and the working configuration
+
+**Diagnosis.** `BalancedBatchSamplerPillID` builds each batch around consumer pill types, at about 7 images per type (2 references, the consumer photos, and 2 distractor references). At batch 4–8 a batch holds a single type, so the contrastive and triplet losses have almost no real negatives. BatchNorm is also unstable at that size.
+
+**Memory calibration** (real model and loss, AMP, synthetic input):
+
+| Batch | GPU peak | Free system RAM | Throughput |
+|---|---|---|---|
+| 8 | 1.6 GB | 1.8 GB | 23 img/s |
+| 16 | 1.9 GB | 1.5 GB | 55 img/s |
+| 32 | 2.6 GB | 0.85 GB | 69 img/s |
+| 48 | 3.3 GB | 0.3 GB | 72 img/s |
+
+Chosen: **batch 32 with AMP**. It's about 97% as fast as batch 48 and leaves usable headroom.
+
+**Code changes** (fork branch `medicineai-jetson`):
+- New `--amp` option: fp16 autocast and GradScaler on the backbone. The heads stay pinned to fp32 because the ArcFace `sqrt(1-cos²)` term is unstable in fp16.
+- New `--num_workers`, `--val_every`, `--run_dir`, `--seed` and `--resume` options. A per-run `config.json` is saved.
+- `last_checkpoint.pth` is written atomically every epoch. It holds the model, optimizer, scheduler, scaler, metric history, early-stopping counter and RNG states.
+- **OOM fix.** `all_avg_precision()` creates a precision-recall figure with about 3M points (611 × 4,902) on every validation, and the training loop never closed it. That leaked 300–600 MB per validation, and the Linux OOM killer stopped the process at epoch 10. Fix: `plt.close('all')` after each evaluation. Verified by sampling process RSS and swap every 30 s: the total stayed flat at 2,382 → 2,371 → 2,375 MB.
+- **Resume fix.** `torch.load(map_location=cuda)` moved the RNG states onto the GPU, so they are now converted back to CPU before restoring.
+
+**Run `jetson_bs32_amp_202612052116`** (batch 32, AMP, val every 2 epochs, seed 0). Validation fold 3, two-sided:
+
+| Epoch | Top-1 | Top-5 | mAP | micro-AP |
+|---|---|---|---|---|
+| 0 | 12.6% | 30.1% | 0.221 | 0.021 |
+| 2 | 39.9% | 71.7% | 0.542 | 0.121 |
+| 4 | 53.4% | 83.5% | 0.669 | 0.224 |
+| 6 | 65.0% | 89.0% | 0.756 | 0.363 |
+| 8 | 63.7% | | | 0.345 |
+| 10 | 74.3% | 96.7% | 0.837 | 0.503 |
+| 14 | 79.7% | 96.4% | | 0.570 |
+| 16 | 82.3% | 97.5% | 0.893 | 0.607 |
+| 18 | 80.5% | 97.4% | 0.884 | 0.591 |
+| 20 | 83.1% | 99.2% | 0.901 | 0.642 |
+
+Notes on the run:
+- About 1.6 min for an epoch without the full evaluation, and about 3.5 min with it.
+- GPU memory peaked at 2.9 GB, and the GPU stayed at or below 54 °C.
+- The original epoch 10 (76.3% top-1) was lost to the OOM crash and retrained after resuming.

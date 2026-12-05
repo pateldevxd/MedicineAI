@@ -1,0 +1,24 @@
+# Python / environment
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Data (not redistributed: download separately, see README)
+datasets/
+
+# Large generated artifacts: model weights, embeddings, indexes, predictions
+classification_results/
+features/
+outputs/
+*.pth
+*.pt
+*.npy
+*.index
+*.deb
+epillid_structure.txt
+
+# Local / editor
+.vscode/
+*.log
+*.tmp

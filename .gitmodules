@@ -1,0 +1,4 @@
+[submodule "code/ePillID-benchmark"]
+	path = code/ePillID-benchmark
+	url = https://github.com/pateldevxd/ePillID-benchmark.git
+	branch = medicineai-jetson
