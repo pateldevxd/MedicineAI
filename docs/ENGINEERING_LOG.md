@@ -137,3 +137,33 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
   - `GET /image` serves dataset images. It uses an allow-list of the gallery and test-fold paths plus a resolved-path check; `../` traversal and unlisted files return 404.
   - Checked with three random examples, each ranked correctly at #1 in 46–82 ms, and with a headless Chrome screenshot (`docs/images/web_demo.png`).
   - The page has no external dependencies, supports light and dark mode, and binds to 127.0.0.1 only.
+
+## 2026-12-06 – 2026-12-07: Cross-validation, ensembles and test-time augmentation
+
+- **Protocol** (`scripts/run_cv.sh`, as in the benchmark's `train_cv.py`): fold 4 is the fixed held-out test set. Folds 0, 1 and 2 each serve as validation for one new model, with the main run's configuration (batch 32, AMP, at most 120 epochs, best checkpoint by validation top-1). Fold 3 is the main run. Each model is then tested on fold 4 with `evaluate_holdout.py`, and `summarize_cv.py` writes `classification_results/cv_summary.json`.
+- **Interruptions**: the Jetson rebooted once (10:58 on 2026-12-06, cause unknown, with no persistent journal and normal temperatures). Fold 1 resumed from its epoch-60 checkpoint. Later the tmux session running fold 2 died twice with no OOM kill or reboot. Fold 2 then ran as a systemd user service (`systemd-run --user`) and finished at 23:32. The resumable checkpoints meant no lost training in either case.
+- **Results** (held-out fold 4, two-sided):
+
+| Validation fold | Best epoch | Top-1 | Top-5 | mAP | micro-AP |
+|---|---|---|---|---|---|
+| 0 | 110 | 89.62% | 99.84% | 0.945 | 0.750 |
+| 1 | 96 | 89.62% | 99.84% | 0.944 | 0.782 |
+| 2 | 108 | 90.10% | 99.68% | 0.946 | 0.782 |
+| 3 (main run) | 110 | 89.30% | 99.84% | 0.942 | 0.771 |
+| Mean ± std (n=4) | | 89.66% ± 0.33% | 99.80% ± 0.08% | 0.944 ± 0.002 | 0.771 ± 0.015 |
+
+- **Ensembles and TTA** (`scripts/evaluate_ensemble.py`): each image embedding is L2-normalized and averaged over the test-time views (rot4: 0/90/180/270°; rot4flip adds the mirror image of each). Models are combined by concatenating their normalized embeddings, scaled so the result stays unit length, which averages the models' cosine similarities. Scoring is the benchmark's own `MetricEmbeddingEvaluator`. With one model and no TTA it reproduces 89.30% exactly. Results are in `classification_results/ensemble{1,2,4}_*.json`:
+
+| Models | TTA | Top-1 | Top-5 | mAP | Front only / back only top-1 | Time on Jetson |
+|---|---|---|---|---|---|---|
+| 1 | none | 89.30% | 99.84% | 0.942 | 78.3% / 76.2% | about 50 s |
+| 1 | rot4 | 90.58% | 99.84% | 0.949 | 77.2% / 78.1% | 202 s |
+| 2 (+ fold 0) | none | 90.89% | 99.84% | 0.952 | 79.7% / 79.7% | 148 s |
+| 2 | rot4 | 92.49% | 99.84% | 0.960 | 80.5% / 79.9% | about 340 s |
+| 4 | none | 92.97% | 99.84% | 0.962 | 80.8% / 80.5% | 214 s |
+| 4 | rot4 | **93.93%** | 99.84% | **0.967** | 81.8% / 80.8% | 682 s |
+| 4 | rot4flip | 93.93% | 99.84% | 0.967 | 81.6% / 81.8% | 1314 s |
+
+- **Findings**: the four models agree closely (std 0.33 points), so the main run's 89.3% is typical. Ensembling and rotation TTA are complementary, and together they add 4.6 points of top-1. Mirroring adds nothing over rotations and doubles the cost. Top-5 is unchanged at 99.84% (one of 626 pairs misses the top 5). The remaining errors are rank-2 to rank-5 confusions between similar-looking pill types.
+- **Deployment**: the 4-model rot4 ensemble needs 16 forward passes per photo, so it is a benchmark result. The web app keeps the single TensorRT model. A 4-model TensorRT ensemble with rotation would cost about 55 ms per photo at batch 1 by the measured 3.4 ms per pass, which is still usable if accuracy matters more than speed.
+- **Goal of 94–96% top-1**: 93.9% falls just short. Next options are training at a higher input resolution (imprints are small at 224×224) or a stronger backbone, then ensembling those models.
