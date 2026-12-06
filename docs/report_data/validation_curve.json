@@ -1,0 +1,496 @@
+{
+ "rows": [
+  {
+   "epoch": 0,
+   "top1": 0.126,
+   "top5": 0.3011,
+   "map": 0.2208,
+   "micro_ap": 0.0207,
+   "is_best": false
+  },
+  {
+   "epoch": 2,
+   "top1": 0.3993,
+   "top5": 0.7169,
+   "map": 0.5421,
+   "micro_ap": 0.1209,
+   "is_best": false
+  },
+  {
+   "epoch": 4,
+   "top1": 0.5336,
+   "top5": 0.8347,
+   "map": 0.6687,
+   "micro_ap": 0.2245,
+   "is_best": false
+  },
+  {
+   "epoch": 6,
+   "top1": 0.6498,
+   "top5": 0.8903,
+   "map": 0.7559,
+   "micro_ap": 0.3632,
+   "is_best": false
+  },
+  {
+   "epoch": 8,
+   "top1": 0.6367,
+   "top5": 0.8985,
+   "map": 0.7544,
+   "micro_ap": 0.3452,
+   "is_best": false
+  },
+  {
+   "epoch": 10,
+   "top1": 0.743,
+   "top5": 0.9673,
+   "map": 0.8366,
+   "micro_ap": 0.5031,
+   "is_best": false
+  },
+  {
+   "epoch": 12,
+   "top1": 0.7398,
+   "top5": 0.9542,
+   "map": 0.8374,
+   "micro_ap": 0.4974,
+   "is_best": false
+  },
+  {
+   "epoch": 14,
+   "top1": 0.7971,
+   "top5": 0.964,
+   "map": 0.8716,
+   "micro_ap": 0.5697,
+   "is_best": false
+  },
+  {
+   "epoch": 16,
+   "top1": 0.8232,
+   "top5": 0.9755,
+   "map": 0.8927,
+   "micro_ap": 0.6075,
+   "is_best": false
+  },
+  {
+   "epoch": 18,
+   "top1": 0.8052,
+   "top5": 0.9738,
+   "map": 0.8838,
+   "micro_ap": 0.5907,
+   "is_best": false
+  },
+  {
+   "epoch": 20,
+   "top1": 0.8314,
+   "top5": 0.9918,
+   "map": 0.9012,
+   "micro_ap": 0.6419,
+   "is_best": false
+  },
+  {
+   "epoch": 22,
+   "top1": 0.8462,
+   "top5": 0.9771,
+   "map": 0.9075,
+   "micro_ap": 0.6661,
+   "is_best": false
+  },
+  {
+   "epoch": 24,
+   "top1": 0.8265,
+   "top5": 0.9755,
+   "map": 0.8913,
+   "micro_ap": 0.6435,
+   "is_best": false
+  },
+  {
+   "epoch": 26,
+   "top1": 0.8347,
+   "top5": 0.9853,
+   "map": 0.9043,
+   "micro_ap": 0.6968,
+   "is_best": false
+  },
+  {
+   "epoch": 28,
+   "top1": 0.8494,
+   "top5": 0.9869,
+   "map": 0.9107,
+   "micro_ap": 0.7094,
+   "is_best": false
+  },
+  {
+   "epoch": 30,
+   "top1": 0.8527,
+   "top5": 0.9853,
+   "map": 0.9128,
+   "micro_ap": 0.6742,
+   "is_best": false
+  },
+  {
+   "epoch": 32,
+   "top1": 0.856,
+   "top5": 0.9902,
+   "map": 0.913,
+   "micro_ap": 0.7076,
+   "is_best": false
+  },
+  {
+   "epoch": 34,
+   "top1": 0.8429,
+   "top5": 0.9738,
+   "map": 0.9065,
+   "micro_ap": 0.6841,
+   "is_best": false
+  },
+  {
+   "epoch": 36,
+   "top1": 0.8576,
+   "top5": 0.9853,
+   "map": 0.9169,
+   "micro_ap": 0.7178,
+   "is_best": false
+  },
+  {
+   "epoch": 38,
+   "top1": 0.8691,
+   "top5": 0.9951,
+   "map": 0.9254,
+   "micro_ap": 0.7351,
+   "is_best": false
+  },
+  {
+   "epoch": 40,
+   "top1": 0.8887,
+   "top5": 0.9951,
+   "map": 0.9357,
+   "micro_ap": 0.7691,
+   "is_best": false
+  },
+  {
+   "epoch": 42,
+   "top1": 0.874,
+   "top5": 0.9951,
+   "map": 0.9299,
+   "micro_ap": 0.7503,
+   "is_best": false
+  },
+  {
+   "epoch": 44,
+   "top1": 0.8625,
+   "top5": 0.9951,
+   "map": 0.9239,
+   "micro_ap": 0.7549,
+   "is_best": false
+  },
+  {
+   "epoch": 46,
+   "top1": 0.8658,
+   "top5": 0.9951,
+   "map": 0.9242,
+   "micro_ap": 0.755,
+   "is_best": false
+  },
+  {
+   "epoch": 48,
+   "top1": 0.8674,
+   "top5": 0.9951,
+   "map": 0.9248,
+   "micro_ap": 0.7637,
+   "is_best": false
+  },
+  {
+   "epoch": 50,
+   "top1": 0.874,
+   "top5": 0.9967,
+   "map": 0.9298,
+   "micro_ap": 0.7685,
+   "is_best": false
+  },
+  {
+   "epoch": 52,
+   "top1": 0.8854,
+   "top5": 0.9951,
+   "map": 0.9351,
+   "micro_ap": 0.7695,
+   "is_best": false
+  },
+  {
+   "epoch": 54,
+   "top1": 0.8773,
+   "top5": 0.9984,
+   "map": 0.9293,
+   "micro_ap": 0.7678,
+   "is_best": false
+  },
+  {
+   "epoch": 56,
+   "top1": 0.8674,
+   "top5": 0.9984,
+   "map": 0.9247,
+   "micro_ap": 0.7786,
+   "is_best": false
+  },
+  {
+   "epoch": 58,
+   "top1": 0.8723,
+   "top5": 0.9984,
+   "map": 0.9293,
+   "micro_ap": 0.7819,
+   "is_best": false
+  },
+  {
+   "epoch": 60,
+   "top1": 0.8674,
+   "top5": 0.9984,
+   "map": 0.9265,
+   "micro_ap": 0.7736,
+   "is_best": false
+  },
+  {
+   "epoch": 62,
+   "top1": 0.8658,
+   "top5": 0.9967,
+   "map": 0.9254,
+   "micro_ap": 0.7764,
+   "is_best": false
+  },
+  {
+   "epoch": 64,
+   "top1": 0.8707,
+   "top5": 0.9984,
+   "map": 0.9303,
+   "micro_ap": 0.7793,
+   "is_best": false
+  },
+  {
+   "epoch": 66,
+   "top1": 0.8756,
+   "top5": 0.9967,
+   "map": 0.9323,
+   "micro_ap": 0.7804,
+   "is_best": false
+  },
+  {
+   "epoch": 68,
+   "top1": 0.8723,
+   "top5": 0.9984,
+   "map": 0.9303,
+   "micro_ap": 0.7792,
+   "is_best": false
+  },
+  {
+   "epoch": 70,
+   "top1": 0.8789,
+   "top5": 0.9951,
+   "map": 0.9332,
+   "micro_ap": 0.7806,
+   "is_best": false
+  },
+  {
+   "epoch": 72,
+   "top1": 0.8723,
+   "top5": 0.9935,
+   "map": 0.9301,
+   "micro_ap": 0.7792,
+   "is_best": false
+  },
+  {
+   "epoch": 74,
+   "top1": 0.8707,
+   "top5": 0.9951,
+   "map": 0.9288,
+   "micro_ap": 0.7797,
+   "is_best": false
+  },
+  {
+   "epoch": 76,
+   "top1": 0.8723,
+   "top5": 0.9984,
+   "map": 0.9308,
+   "micro_ap": 0.793,
+   "is_best": false
+  },
+  {
+   "epoch": 78,
+   "top1": 0.8723,
+   "top5": 0.9951,
+   "map": 0.9314,
+   "micro_ap": 0.7894,
+   "is_best": false
+  },
+  {
+   "epoch": 80,
+   "top1": 0.8805,
+   "top5": 0.9951,
+   "map": 0.9354,
+   "micro_ap": 0.7934,
+   "is_best": false
+  },
+  {
+   "epoch": 82,
+   "top1": 0.8773,
+   "top5": 0.9951,
+   "map": 0.9329,
+   "micro_ap": 0.7963,
+   "is_best": false
+  },
+  {
+   "epoch": 84,
+   "top1": 0.8773,
+   "top5": 0.9967,
+   "map": 0.9326,
+   "micro_ap": 0.7933,
+   "is_best": false
+  },
+  {
+   "epoch": 86,
+   "top1": 0.8887,
+   "top5": 0.9984,
+   "map": 0.9398,
+   "micro_ap": 0.7966,
+   "is_best": false
+  },
+  {
+   "epoch": 88,
+   "top1": 0.874,
+   "top5": 0.9951,
+   "map": 0.9319,
+   "micro_ap": 0.7952,
+   "is_best": false
+  },
+  {
+   "epoch": 90,
+   "top1": 0.8822,
+   "top5": 0.9967,
+   "map": 0.9364,
+   "micro_ap": 0.7949,
+   "is_best": false
+  },
+  {
+   "epoch": 92,
+   "top1": 0.8822,
+   "top5": 0.9984,
+   "map": 0.937,
+   "micro_ap": 0.7879,
+   "is_best": false
+  },
+  {
+   "epoch": 94,
+   "top1": 0.874,
+   "top5": 0.9984,
+   "map": 0.9321,
+   "micro_ap": 0.7951,
+   "is_best": false
+  },
+  {
+   "epoch": 96,
+   "top1": 0.8756,
+   "top5": 0.9984,
+   "map": 0.9329,
+   "micro_ap": 0.7979,
+   "is_best": false
+  },
+  {
+   "epoch": 98,
+   "top1": 0.874,
+   "top5": 0.9967,
+   "map": 0.9316,
+   "micro_ap": 0.7953,
+   "is_best": false
+  },
+  {
+   "epoch": 100,
+   "top1": 0.8707,
+   "top5": 0.9951,
+   "map": 0.9304,
+   "micro_ap": 0.8,
+   "is_best": false
+  },
+  {
+   "epoch": 102,
+   "top1": 0.8756,
+   "top5": 0.9967,
+   "map": 0.932,
+   "micro_ap": 0.7972,
+   "is_best": false
+  },
+  {
+   "epoch": 104,
+   "top1": 0.8805,
+   "top5": 0.9967,
+   "map": 0.9358,
+   "micro_ap": 0.7997,
+   "is_best": false
+  },
+  {
+   "epoch": 106,
+   "top1": 0.8822,
+   "top5": 0.9967,
+   "map": 0.9367,
+   "micro_ap": 0.7962,
+   "is_best": false
+  },
+  {
+   "epoch": 108,
+   "top1": 0.8756,
+   "top5": 0.9967,
+   "map": 0.9333,
+   "micro_ap": 0.796,
+   "is_best": false
+  },
+  {
+   "epoch": 110,
+   "top1": 0.8707,
+   "top5": 0.9984,
+   "map": 0.9309,
+   "micro_ap": 0.8008,
+   "is_best": true
+  },
+  {
+   "epoch": 112,
+   "top1": 0.8805,
+   "top5": 0.9984,
+   "map": 0.9364,
+   "micro_ap": 0.7963,
+   "is_best": false
+  },
+  {
+   "epoch": 114,
+   "top1": 0.8838,
+   "top5": 0.9951,
+   "map": 0.9379,
+   "micro_ap": 0.7986,
+   "is_best": false
+  },
+  {
+   "epoch": 116,
+   "top1": 0.8822,
+   "top5": 0.9967,
+   "map": 0.9367,
+   "micro_ap": 0.8,
+   "is_best": false
+  },
+  {
+   "epoch": 118,
+   "top1": 0.8773,
+   "top5": 0.9984,
+   "map": 0.934,
+   "micro_ap": 0.7991,
+   "is_best": false
+  }
+ ],
+ "meta": [
+  {
+   "label": "Script",
+   "value": "#!/usr/bin/env python3\n\"\"\"Collect the numbers behind the project report into small JSON files.\n\nEvery value is read from a result file written by the project's scripts (no numbers are\ntyped in by hand), except the end-to-end search timings, which this script measures.\nEach output is {\"rows\": [...], \"meta\": [...]}; meta records this script and the input\nfile, so a reader can trace each figure.\n\nUsage:\n    python scripts/export_report_data.py classification_results/<run_dir> [--out docs/report_data] [--skip-timing]\n\"\"\"\nimport argparse\nimport json\nimport re\nimport statistics\nimport sys\nimport time\nfrom pathlib import Path\n\nPROJECT = Path(__file__).resolve().parents[1]\nsys.path.insert(0, str(PROJECT / \"scripts\"))\n\nimport pandas as pd  # noqa: E402\n\nfrom summarize_run import load_epochs  # noqa: E402\n\nFOLDS = \"folds/pilltypeid_nih_sidelbls0.01_metric_5folds/base\"\nPREFIX = \"pilltypeid_nih_sidelbls0.01_metric_5folds\"\nSCRIPT_TEXT = Path(__file__).read_text()\n\n\ndef write(out_dir, name, rows, inputs):\n    meta = [{\"label\": \"Script\", \"value\": SCRIPT_TEXT, \"type\": \"code\", \"lang\": \"python\"},\n            {\"label\": \"Input\", \"value\": \", \".join(inputs)}]\n    (out_dir / f\"{name}.json\").write_text(json.dumps({\"rows\": rows, \"meta\": meta}, indent=1))\n    print(f\"{name}: {len(rows)} rows\")\n\n\ndef rel(p):\n    return str(Path(p).resolve().relative_to(PROJECT))\n\n\ndef main():\n    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)\n    ap.add_argument(\"run_dir\")\n    ap.add_argument(\"--out\", default=str(PROJECT / \"docs/report_data\"))\n    ap.add_argument(\"--data_root\", default=str(PROJECT / \"datasets/ePillID/ePillID_data\"))\n    ap.add_argument(\"--skip-timing\", action=\"store_true\")\n    args = ap.parse_args()\n    run, root, out = Path(args.run_dir), Path(args.data_root), Path(args.out)\n    out.mkdir(parents=True, exist_ok=True)\n\n    # dataset\n    all_csv = root / FOLDS / f\"{PREFIX}_all.csv\"\n    test_csv = root / FOLDS / f\"{PREFIX}_4.csv\"\n    df, test = pd.read_csv(all_csv), pd.read_csv(test_csv)\n    search = json.loads((run / \"gallery/search_eval_fold4.json\").read_text())\n    write(out, \"dataset_summary\", [{\n        \"images\": int(len(df)), \"pill_types\": int(df[\"pilltype_id\"].nunique()),\n        \"reference_images\": int(df[\"is_ref\"].sum()), \"consumer_images\": int((~df[\"is_ref\"]).sum()),\n        \"test_images\": int(len(test)), \"test_pill_types\": int(test[\"pilltype_id\"].nunique()),\n        \"test_pairs\": int(search[\"n_pairs\"]),\n    }], [rel(all_csv), rel(test_csv), rel(run / \"gallery/search_eval_fold4.json\")])\n\n    # baseline vs earlier attempt vs this work\n    base = pd.read_csv(PROJECT / \"features/heldout_evaluation.csv\")\n    early = {r[\"evaluation\"]: r for r in\n             json.loads((PROJECT / \"features/trained_model_evaluation/evaluation_metrics.json\").read_text())}\n    hold = json.loads((run / \"holdout_fold4_metrics.json\").read_text())\n    write(out, \"model_comparison\", [\n        {\"model\": \"Frozen ImageNet ResNet50 + FAISS (baseline)\",\n         \"protocol\": \"one query per pill type, simpler protocol\", \"queries\": int(len(base)),\n         \"top1\": round(float(base[\"top1_match\"].mean()), 4), \"top5\": round(float(base[\"top5_match\"].mean()), 4)},\n        {\"model\": \"Fine-tuned, earlier attempt (batch 4-8)\", \"protocol\": \"two-sided pairs, test fold 4\",\n         \"queries\": int(early[\"two_side_all_pairs\"][\"queries\"]),\n         \"top1\": round(early[\"two_side_all_pairs\"][\"top1\"], 4), \"top5\": round(early[\"two_side_all_pairs\"][\"top5\"], 4)},\n        {\"model\": \"Fine-tuned, this work (batch 32, AMP)\", \"protocol\": \"two-sided pairs, test fold 4\",\n         \"queries\": int(search[\"n_pairs\"]),\n         \"top1\": round(hold[\"metrics\"][\"top1-acc\"], 4), \"top5\": round(hold[\"metrics\"][\"top5-acc\"], 4)},\n    ], [\"features/heldout_evaluation.csv\", \"features/trained_model_evaluation/evaluation_metrics.json\",\n        rel(run / \"holdout_fold4_metrics.json\")])\n\n    # validation curve\n    epochs, _ = load_epochs(run / \"training_logs.csv\")\n    best = max(epochs, key=lambda e: epochs[e][\"micro_ap\"])\n    write(out, \"validation_curve\", [\n        {\"epoch\": e, \"top1\": round(m[\"top1\"], 4), \"top5\": round(m[\"top5\"], 4), \"map\": round(m[\"map\"], 4),\n         \"micro_ap\": round(m[\"micro_ap\"], 4), \"is_best\": e == best} for e, m in sorted(epochs.items())\n    ], [rel(run / \"training_logs.csv\")])\n\n    # held-out test: PyTorch and TensorRT\n    trt = json.loads((run / \"holdout_fold4_metrics_trt_fp16.json\").read_text())\n    rows = []\n    for backend, res in ((\"PyTorch fp32\", hold), (\"TensorRT fp16\", trt)):\n        m = res[\"metrics\"]\n        for query, p in ((\"Front + back\", \"\"), (\"Front photo only\", \"f_\"), (\"Back photo only\", \"b_\")):\n            rows.append({\"backend\": backend, \"query\": query, \"key\": f\"{backend} | {query}\",\n                         \"top1\": round(m[p + \"top1-acc\"], 4), \"top5\": round(m[p + \"top5-acc\"], 4),\n                         \"map\": round(m[p + \"map\"], 4), \"micro_ap\": round(m[p + \"micro-ap\"], 4)})\n    write(out, \"holdout_results\", rows,\n          [rel(run / \"holdout_fold4_metrics.json\"), rel(run / \"holdout_fold4_metrics_trt_fp16.json\")])\n\n    # batch-size calibration (measured during the 2026-12-05 diagnosis, recorded in the log)\n    log = (PROJECT / \"docs/ENGINEERING_LOG.md\").read_text()\n    cal = re.findall(r\"^\\| (\\d+) \\| ([\\d.]+) GB \\| ([\\d.]+) GB \\| (\\d+) img/s \\|$\", log, re.M)\n    write(out, \"batch_calibration\", [\n        {\"batch\": int(b), \"gpu_peak_gb\": float(g), \"free_ram_gb\": float(f), \"img_per_s\": int(t)} for b, g, f, t in cal\n    ], [\"docs/ENGINEERING_LOG.md (table 'Batch | GPU peak | Free system RAM | Throughput')\"])\n\n    # inference speed\n    bench = json.loads((run / \"export/inference_benchmark.json\").read_text())\n    write(out, \"inference_speed\", [\n        {\"backend\": name, \"latency_ms_batch1\": s[\"batch1\"][\"ms\"], \"img_per_s_batch32\": s[\"batch32\"][\"img_per_s\"]}\n        for name, s in bench[\"speed\"].items()\n    ], [rel(run / \"export/inference_benchmark.json\")])\n\n    # search tool vs benchmark evaluator\n    write(out, \"search_check\", [\n        {\"pipeline\": \"Benchmark evaluator (PyTorch)\", \"top1\": round(hold[\"metrics\"][\"top1-acc\"], 4),\n         \"top5\": round(hold[\"metrics\"][\"top5-acc\"], 4), \"seconds\": hold[\"seconds\"]},\n        {\"pipeline\": \"Pill search tool (TensorRT + FAISS)\", \"top1\": round(search[\"two_sided_top1\"], 4),\n         \"top5\": round(search[\"two_sided_top5\"], 4), \"seconds\": search[\"seconds_total\"]},\n    ], [rel(run / \"holdout_fold4_metrics.json\"), rel(run / \"gallery/search_eval_fold4.json\")])\n\n    # end-to-end search latency (measured here)\n    if not args.skip_timing:\n        from pill_search import PillSearcher\n        s = PillSearcher(run)\n        pair = test.groupby(\"pilltype_id\").filter(lambda x: x[\"is_front\"].nunique() == 2)\n        lab = pair[\"pilltype_id\"].iloc[0]\n        x = pair[pair[\"pilltype_id\"] == lab]\n        photos = [root / \"classification_data\" / x[x[\"is_front\"]][\"image_path\"].iloc[0],\n                  root / \"classification_data\" / x[~x[\"is_front\"]][\"image_path\"].iloc[0]]\n        rows = []\n        for n, label in ((1, \"One photo\"), (2, \"Front + back photos\")):\n            for _ in range(5):\n                s.identify(photos[:n])\n            times = []\n            for _ in range(30):\n                t0 = time.perf_counter()\n                s.identify(photos[:n])\n                times.append((time.perf_counter() - t0) * 1000)\n            rows.append({\"query\": label, \"median_ms\": round(statistics.median(times), 1),\n                         \"steps\": \"read JPEG, preprocess, TensorRT embed, FAISS search of 9,804 references, rank 4,902 types\"})\n        write(out, \"search_latency\", rows, [f\"measured by this script with PillSearcher on {run.name}, 30 runs each\"])\n\n\nif __name__ == \"__main__\":\n    main()\n",
+   "type": "code",
+   "lang": "python"
+  },
+  {
+   "label": "Input",
+   "value": "classification_results/jetson_bs32_amp_202612052116/training_logs.csv"
+  }
+ ]
+}

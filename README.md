@@ -97,8 +97,8 @@ curl -X POST 127.0.0.1:8000/identify -F front=@front.jpg -F back=@back.jpg -F k=
 
 | End to end on the Jetson (TensorRT fp16) | Time |
 |---|---|
-| One photo: decode, embed, search 9,804 references, rank | about 26 ms |
-| Two photos through the CLI | about 36 ms |
+| One photo: decode, embed, search 9,804 references, rank | about 28 ms (median of 30) |
+| Two photos through the CLI | about 45 ms (median of 30) |
 | Two photos over HTTP (`/identify`) | about 50 ms |
 
 The model was trained on ePillID consumer photos, which are segmented 224×224 crops of a single pill. Photos taken differently, such as uncropped, several pills, or unusual lighting, will score lower until a pill detection or cropping step is added.
