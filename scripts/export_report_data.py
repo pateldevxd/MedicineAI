@@ -122,6 +122,36 @@ def main():
          "top5": round(search["two_sided_top5"], 4), "seconds": search["seconds_total"]},
     ], [rel(run / "holdout_fold4_metrics.json"), rel(run / "gallery/search_eval_fold4.json")])
 
+    # cross-validation: one model per validation fold, each tested on fold 4
+    results = run.parent
+    cv_path = results / "cv_summary.json"
+    if cv_path.exists():
+        cv = json.loads(cv_path.read_text())
+        rows = [{"val_fold": f["val_fold"], "label": f"Validation fold {f['val_fold']}", "best_epoch": f["best_epoch"],
+                 "top1": round(f["top1-acc"], 4), "top5": round(f["top5-acc"], 4),
+                 "map": round(f["map"], 4), "micro_ap": round(f["micro-ap"], 4)} for f in cv["folds"]]
+        s = cv["summary"]
+        rows.append({"val_fold": None, "label": f"Mean (n={s['top1-acc']['n']})", "best_epoch": None,
+                     **{k: round(s[m]["mean"], 4) for k, m in
+                        (("top1", "top1-acc"), ("top5", "top5-acc"), ("map", "map"), ("micro_ap", "micro-ap"))},
+                     "top1_std": round(s["top1-acc"]["std"], 4), "top5_std": round(s["top5-acc"]["std"], 4)})
+        write(out, "cross_validation", rows, [rel(cv_path)])
+
+    # ensembles and test-time augmentation (scripts/evaluate_ensemble.py), single model first
+    tta_names = {"none": "no TTA", "rot4": "4 rotations", "rot4flip": "4 rotations + mirror"}
+    rows, inputs = [], []
+    single = run / "holdout_fold4_metrics.json"
+    for path in [single] + sorted(results.glob("ensemble*.json")):
+        res = json.loads(path.read_text())
+        m = res["metrics"]
+        n, tta = len(res.get("run_dirs", [run])), res.get("tta", "none")
+        rows.append({"models": n, "tta": tta, "label": f"{n} model{'s' if n > 1 else ''}, {tta_names[tta]}",
+                     "top1": round(m["top1-acc"], 4), "top5": round(m["top5-acc"], 4), "map": round(m["map"], 4),
+                     "front_top1": round(m["f_top1-acc"], 4), "back_top1": round(m["b_top1-acc"], 4)})
+        inputs.append(rel(path))
+    rows.sort(key=lambda r: (r["models"], list(tta_names).index(r["tta"])))
+    write(out, "ensemble_tta", rows, inputs)
+
     # end-to-end search latency (measured here)
     if not args.skip_timing:
         from pill_search import PillSearcher
