@@ -2,7 +2,7 @@
 
 MedicineAI identifies prescription pills from photos. It takes a consumer photo of a pill, front and/or back, and retrieves the matching pill type from a reference gallery of **4,902 pill types**. It uses deep metric learning (a ResNet50 embedding network trained with combined classification and metric losses) and similarity search. All training, evaluation and retrieval run **on an 8 GB NVIDIA Jetson Orin NX edge device**, with no cloud GPU.
 
-> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API identify a pill from a front and back photo in about **50 ms** end to end, with drug names from the FDA NDC directory.
+> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Across four cross-validation models it scores **89.7% ± 0.3%**, and an ensemble of the four with rotation test-time augmentation reaches **93.9% top-1** (mAP 0.967). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API identify a pill from a front and back photo in about **50 ms** end to end, with drug names from the FDA NDC directory.
 
 ---
 
@@ -56,6 +56,36 @@ Validation progress over 120 epochs (stopped manually once it had clearly levell
 |---|---|---|---|---|---|---|---|---|
 | Top-1 | 12.6% | 53.4% | 74.3% | 83.1% | 88.9% | 86.7% | 88.1% | 87.1% |
 | micro-AP | 0.021 | 0.224 | 0.503 | 0.642 | 0.769 | 0.775 | 0.793 | 0.801 |
+
+### Cross-validation
+
+Following the benchmark's protocol, fold 4 stays the fixed test set and one model is trained per validation fold (0–3), each for up to 120 epochs with the same configuration (`scripts/run_cv.sh`, about 5 hours per fold on the Jetson):
+
+| Validation fold | Best epoch | Top-1 | Top-5 | mAP |
+|---|---|---|---|---|
+| 0 | 110 | 89.6% | 99.8% | 0.945 |
+| 1 | 96 | 89.6% | 99.8% | 0.944 |
+| 2 | 108 | 90.1% | 99.7% | 0.946 |
+| 3 (main run) | 110 | 89.3% | 99.8% | 0.942 |
+| **Mean ± std** | | **89.7% ± 0.3%** | **99.8% ± 0.1%** | **0.944** |
+
+The spread is small, so the 89.3% of the main run is a typical result, not a lucky split.
+
+### Ensembles and test-time augmentation
+
+The four cross-validation models can be combined with no retraining (`scripts/evaluate_ensemble.py`). Each image's embedding is averaged over four rotations (pills have no fixed orientation in a photo), and models are combined by concatenating their normalized embeddings, which averages their cosine similarities. Held-out fold 4:
+
+| Models | Test-time augmentation | Top-1 | Top-5 | mAP |
+|---|---|---|---|---|
+| 1 | none | 89.3% | 99.8% | 0.942 |
+| 1 | 4 rotations | 90.6% | 99.8% | 0.949 |
+| 2 | none | 90.9% | 99.8% | 0.952 |
+| 2 | 4 rotations | 92.5% | 99.8% | 0.960 |
+| 4 | none | 93.0% | 99.8% | 0.962 |
+| **4** | **4 rotations** | **93.9%** | **99.8%** | **0.967** |
+| 4 | 4 rotations + mirror | 93.9% | 99.8% | 0.967 |
+
+Ensembling and rotation each help, and the gains add up. Mirror images add nothing over rotations and double the cost. The ensemble is a benchmark result: it runs 16 forward passes per photo, so the web app keeps the single TensorRT model (3.4 ms per photo).
 
 ### On-device inference (TensorRT)
 
@@ -160,6 +190,10 @@ MedicineAI/
 │   ├── serve_api.py               # FastAPI web app + REST API (/identify, /example)
 │   ├── web/index.html             # the web page (single file, no external dependencies)
 │   ├── build_ndc_names.py         # NDC code -> drug name from the FDA NDC directory
+│   ├── run_cv.sh                  # cross-validation: one model per validation fold, resumable
+│   ├── summarize_cv.py            # per-fold held-out metrics with mean and standard deviation
+│   ├── evaluate_ensemble.py       # ensembles of checkpoints and test-time augmentation
+│   ├── export_report_data.py      # numbers behind the project report -> docs/report_data
 │   ├── evaluate_trained_model.py  # standalone two-sided retrieval evaluation of a checkpoint
 │   ├── extract_features.py        # ImageNet ResNet50 embeddings (baseline)
 │   ├── build_faiss_index.py       # FAISS inner-product index over embeddings
@@ -192,6 +226,9 @@ python scripts/benchmark_inference.py $RUN                  # speed: PyTorch vs 
 python scripts/build_gallery.py $RUN                        # FAISS gallery from fine-tuned embeddings
 python scripts/evaluate_search.py $RUN                      # search tool reproduces the held-out accuracy
 python scripts/serve_api.py --run_dir $RUN                  # REST API on 127.0.0.1:8000
+
+scripts/run_cv.sh                                           # cross-validation folds 0-2 (resumable)
+python scripts/evaluate_ensemble.py $RUN classification_results/cv_val{0,1,2}_bs32_amp --tta rot4
 ```
 
 ## Roadmap
@@ -204,7 +241,7 @@ python scripts/serve_api.py --run_dir $RUN                  # REST API on 127.0.
 - [x] Drug names for NDC codes from the FDA NDC directory (99.7% of pill types)
 - [x] Web app: photo upload, top-5 matches with names and reference images
 - [ ] Integrate NIH/NLM C3PI images (133k-image manifest; NDC-based label mapping and de-duplication)
-- [ ] Five-fold cross-validation
+- [x] Cross-validation (4 models, fold 4 held out): 89.7% ± 0.3% top-1; 4-model ensemble + rotation TTA: 93.9%
 
 ## Acknowledgements and data
 
