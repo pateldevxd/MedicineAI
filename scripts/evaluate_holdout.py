@@ -4,10 +4,14 @@
 Uses exactly the same protocol as validation during training (MetricEmbeddingEvaluator,
 cosine similarity, simulated two-sided front+back query pairs, post_mean aggregation),
 so the numbers are directly comparable with the validation curve. Results are written
-to <run_dir>/holdout_metrics.json; nothing outside the run directory is touched.
+to <run_dir>/holdout_fold<k>_metrics[_trt_<precision>].json; nothing outside the run directory is touched.
+
+With --engine, the embeddings come from a TensorRT engine (see scripts/build_trt_engine.sh)
+instead of the PyTorch checkpoint, to verify that the optimized model keeps its accuracy.
 
 Usage:
     python scripts/evaluate_holdout.py classification_results/<run_dir> [--checkpoint best_model.pth] [--fold 4]
+    python scripts/evaluate_holdout.py classification_results/<run_dir> --engine export/embedding_resnet50_fp16.engine
 """
 import argparse
 import json
@@ -19,6 +23,7 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 SRC = PROJECT / "code/ePillID-benchmark/src"
 sys.path.insert(0, str(SRC))
+sys.path.insert(0, str(PROJECT / "scripts"))
 os.environ.setdefault("MEDICINEAI_LOG_DIR", str(Path("/tmp") / "medicineai_eval_logs"))
 
 import pickle  # noqa: E402
@@ -51,6 +56,7 @@ def main():
     ap.add_argument("--val_fold", type=int, default=3, help="excluded from the reference gallery like in training")
     ap.add_argument("--fold", type=int, default=4, help="held-out test fold")
     ap.add_argument("--batch_size", type=int, default=24)
+    ap.add_argument("--engine", help="TensorRT engine file inside run_dir; replaces the PyTorch model")
     args = ap.parse_args()
 
     run_dir = Path(args.run_dir)
@@ -73,12 +79,16 @@ def main():
           f"{test_df['label'].nunique()} pill types")
 
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-    model = MultiheadModel(
-        EmbeddingModel(network="resnet50", pooling="GAvP", dropout_p=0.0, cont_dims=2048, pretrained=False),
-        len(label_encoder.classes_), train_with_side_labels=True)
-    state = torch.load(run_dir / args.checkpoint, map_location="cpu", weights_only=True)
-    model.load_state_dict(state, strict=True)
-    model.to(device).eval()
+    if args.engine:
+        from trt_embedder import TRTEmbedder, TRTMultiheadAdapter
+        model = TRTMultiheadAdapter(TRTEmbedder(run_dir / args.engine), len(label_encoder.classes_))
+    else:
+        model = MultiheadModel(
+            EmbeddingModel(network="resnet50", pooling="GAvP", dropout_p=0.0, cont_dims=2048, pretrained=False),
+            len(label_encoder.classes_), train_with_side_labels=True)
+        state = torch.load(run_dir / args.checkpoint, map_location="cpu", weights_only=True)
+        model.load_state_dict(state, strict=True)
+        model.to(device).eval()
 
     eval_loader, _ = create_eval_dataloaders(test_df, label_encoder, torch_transform, "label", args.batch_size)
     ref_loader, _ = create_eval_dataloaders(ref_df, label_encoder, torch_transform, "label", args.batch_size)
@@ -93,7 +103,8 @@ def main():
     scalar = {k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))}
     out = {
         "run_dir": str(run_dir),
-        "checkpoint": args.checkpoint,
+        "checkpoint": args.engine or args.checkpoint,
+        "backend": "tensorrt" if args.engine else "pytorch",
         "test_fold": args.fold,
         "val_fold_excluded_from_gallery": args.val_fold,
         "n_test_images": int(len(test_df)),
@@ -103,7 +114,8 @@ def main():
         "seconds": round(time.time() - t0, 1),
         "metrics": scalar,
     }
-    out_path = run_dir / f"holdout_fold{args.fold}_metrics.json"
+    suffix = f"_trt_{Path(args.engine).stem.rsplit('_', 1)[-1]}" if args.engine else ""
+    out_path = run_dir / f"holdout_fold{args.fold}_metrics{suffix}.json"
     out_path.write_text(json.dumps(out, indent=2))
 
     keys = ["top1-acc", "top5-acc", "map", "micro-ap", "f_top1-acc", "b_top1-acc"]
