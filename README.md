@@ -2,7 +2,7 @@
 
 MedicineAI identifies prescription pills from photos. It takes a consumer photo of a pill, front and/or back, and retrieves the matching pill type from a reference gallery of **4,902 pill types**. It uses deep metric learning (a ResNet50 embedding network trained with combined classification and metric losses) and similarity search. All training, evaluation and retrieval run **on an 8 GB NVIDIA Jetson Orin NX edge device**, with no cloud GPU.
 
-> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A FAISS search tool and REST API identify a pill from a front and back photo in about **50 ms** end to end.
+> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API identify a pill from a front and back photo in about **50 ms** end to end, with drug names from the FDA NDC directory.
 
 ---
 
@@ -71,29 +71,43 @@ The TensorRT embeddings agree with PyTorch fp32 to a cosine similarity of at lea
 
 ## Try it: identify a pill
 
-The fine-tuned model embeds all 9,804 reference images (4,902 pill types) into a FAISS index. A query photo is matched against every reference image, scored per pill type, and with two photos the front and back scores are averaged. This is exactly the benchmark's scoring: run on the held-out fold, the tool reproduces the measured **89.3% top-1 / 99.8% top-5**.
+![Web app: a held-out test pair identified as Ramipril (Teva), ranked first, with the matching reference image](docs/images/web_demo.png)
 
 ```bash
 RUN=classification_results/<run_dir>
+python scripts/serve_api.py --run_dir $RUN                  # open http://127.0.0.1:8000
+```
+
+The web page takes a front photo and an optional back photo and shows the top 5 pill types with drug name, strength, manufacturer, NDC code, match score and the closest reference image. **Try a test example** runs a random pair from the held-out test fold and marks the correct pill.
+
+The fine-tuned model embeds all 9,804 reference images (4,902 pill types) into a FAISS index. A query photo is matched against every reference image, scored per pill type, and with two photos the front and back scores are averaged. This is exactly the benchmark's scoring: run on the held-out fold, the tool reproduces the measured **89.3% top-1 / 99.8% top-5**.
+
+From the command line:
+
+```bash
 python scripts/build_gallery.py $RUN                        # embed the gallery (14 s with TensorRT)
+python scripts/build_ndc_names.py --download                # drug names from the FDA NDC directory
 python scripts/pill_search.py front.jpg back.jpg --run_dir $RUN
 ```
 
 ```
-2 photo(s), 36.1 ms, gallery of 9804 reference images / 4902 pill types
+2 photo(s), 40.4 ms, gallery of 9804 reference images / 4902 pill types
 
-rank NDC product   score   pill type id             best-matching reference
-1    63010-0027    0.951   63010-0027-70_141B8A3C   fcn_mix_weight/dr_224/63010-0027-70_PART_1_OF_1_CHAL10_SB_141B8A3C.jpg
-2    53808-0809    0.690   32b1d2996aa8f23838fb...  segmented_nih_pills_224/53808-0809_0_0.jpg
-3    00456-1550    0.653   00456-1550-60_0D1C8694   fcn_mix_weight/dr_224/00456-1550-60_PART_1_OF_1_CHAL10_SB_0D1C8694.jpg
+rank  score  NDC product drug (FDA NDC directory)          labeler
+1     0.951  63010-0027  VIRACEPT 625 mg                   AGOURON
+2     0.690  53808-0809  Viracept                          State of Florida DOH Central P
+3     0.653  00456-1550  Savella 50 mg                     Allergan, Inc.
 ```
+
+The runner-up here is the same drug (Viracept) from a different supplier, so the model's second guess is visually and pharmacologically sensible.
 
 As a REST API (FastAPI; binds to localhost by default; interactive docs at `/docs`):
 
 ```bash
-python scripts/serve_api.py --run_dir $RUN                  # http://127.0.0.1:8000
 curl -X POST 127.0.0.1:8000/identify -F front=@front.jpg -F back=@back.jpg -F k=5
 ```
+
+**Drug names.** ePillID labels pills only by NDC code. `scripts/build_ndc_names.py` joins those codes with the FDA's current and discontinued NDC listings, after normalizing the 4-4, 5-3 and 5-4 code formats. That names **4,886 of 4,902 pill types (99.7%)**. Strength and dosage form are only available for products that are still listed (about a quarter); the discontinued listings omit them.
 
 | End to end on the Jetson (TensorRT fp16) | Time |
 |---|---|
@@ -143,12 +157,15 @@ MedicineAI/
 │   ├── build_gallery.py           # embed the reference gallery with the fine-tuned model -> FAISS index
 │   ├── pill_search.py             # identify a pill from 1-2 photos (CLI + PillSearcher class)
 │   ├── evaluate_search.py         # verify the search tool against the benchmark on the held-out fold
-│   ├── serve_api.py               # FastAPI REST service: POST /identify
+│   ├── serve_api.py               # FastAPI web app + REST API (/identify, /example)
+│   ├── web/index.html             # the web page (single file, no external dependencies)
+│   ├── build_ndc_names.py         # NDC code -> drug name from the FDA NDC directory
 │   ├── evaluate_trained_model.py  # standalone two-sided retrieval evaluation of a checkpoint
 │   ├── extract_features.py        # ImageNet ResNet50 embeddings (baseline)
 │   ├── build_faiss_index.py       # FAISS inner-product index over embeddings
 │   ├── evaluate_retrieval.py / evaluate_heldout.py / analyze_errors.py   # baseline evaluation
 │   └── search_pills.py / visual_search.py   # query the baseline (ImageNet) index with an image
+├── data/pill_names.csv        # NDC product -> drug name, strength, form, labeler (public FDA data)
 └── docs/ENGINEERING_LOG.md   # audit findings, experiments, bugs and fixes
 ```
 
@@ -184,7 +201,8 @@ python scripts/serve_api.py --run_dir $RUN                  # REST API on 127.0.
 - [x] Export the embedding network to ONNX and TensorRT (fp16): 3.4 ms per photo, with no accuracy loss
 - [x] FAISS gallery built from fine-tuned embeddings, a search CLI and a REST API (about 50 ms per query)
 - [ ] Pill detection and cropping for uncropped phone photos
-- [ ] Map NDC codes to drug names (openFDA NDC directory)
+- [x] Drug names for NDC codes from the FDA NDC directory (99.7% of pill types)
+- [x] Web app: photo upload, top-5 matches with names and reference images
 - [ ] Integrate NIH/NLM C3PI images (133k-image manifest; NDC-based label mapping and de-duplication)
 - [ ] Five-fold cross-validation
 

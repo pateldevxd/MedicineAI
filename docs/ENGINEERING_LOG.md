@@ -121,3 +121,19 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 - **Verification** (`scripts/evaluate_search.py`): runs the benchmark's own `create_simul_query_pairids` on fold 4, giving 626 pairs. The search tool gives two-sided top-1 0.8930 and top-5 0.9984, with per-photo top-1 of 0.7827 and 0.7620, an exact match with `evaluate_holdout.py`. Over all 745 single test photos: top-1 78.5%, top-5 95.6%. The whole fold takes 4.2 s.
 - **API** (`scripts/serve_api.py`): FastAPI and uvicorn. `POST /identify` takes a front photo and an optional back photo, plus k. `GET /health` reports status. It binds to 127.0.0.1, caps uploads at 10 MB, returns 400 for non-images, and a lock serializes access to the single TensorRT context. Tested: one photo returns the correct type; two photos take about 50 ms per HTTP request. New pinned dependencies are fastapi 0.115.6, uvicorn 0.34.0 and python-multipart 0.0.20; these are new packages only, and nothing existing changed.
 - **Limitation**: the model has only seen segmented single-pill crops. Real phone photos need a detection or cropping stage first, which is on the roadmap.
+
+## 2026-12-06: Drug names and web app
+
+- **FDA NDC directory** (`scripts/build_ndc_names.py`): downloaded `ndctext.zip` (current listings, 117,144 products) and `ndc_excluded.zip` (discontinued or excluded, 208,096 products; 32 have malformed NDCs and are skipped) from accessdata.fda.gov into `datasets/external/fda_ndc/`. Product NDCs in 4-4, 5-3 and 5-4 form are normalized to the 11-digit 5-4 form, on both the FDA and ePillID side (`label_code_id`/`prod_code_id`).
+  - Coverage: 4,810 of 4,826 NDC products named (1,176 current, 3,634 discontinued). That covers 4,886 of 4,902 pill types (99.7%).
+  - When an NDC has several records, current listings and the most complete record win.
+  - Discontinued records carry only the proprietary name and labeler, without generic name, strength or form.
+  - Output: `data/pill_names.csv`, committed because it is small public-domain data.
+  - Sanity check: in the Viracept example, the runner-up (NDC 53808-0809) is also Viracept, repackaged by the State of Florida DOH Central Pharmacy.
+- **Search output** now includes the name, generic name, strength, dosage form and labeler.
+- **Web app** (`scripts/serve_api.py` + `scripts/web/index.html`):
+  - `GET /` serves the page.
+  - `GET /example` identifies a random front+back pair from held-out fold 4 and reports the true pill's rank.
+  - `GET /image` serves dataset images. It uses an allow-list of the gallery and test-fold paths plus a resolved-path check; `../` traversal and unlisted files return 404.
+  - Checked with three random examples, each ranked correctly at #1 in 46–82 ms, and with a headless Chrome screenshot (`docs/images/web_demo.png`).
+  - The page has no external dependencies, supports light and dark mode, and binds to 127.0.0.1 only.
