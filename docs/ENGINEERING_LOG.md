@@ -68,3 +68,31 @@ Notes on the run:
 - About 1.6 min for an epoch without the full evaluation, and about 3.5 min with it.
 - GPU memory peaked at 2.9 GB, and the GPU stayed at or below 54 °C.
 - The original epoch 10 (76.3% top-1) was lost to the OOM crash and retrained after resuming.
+
+## 2026-12-06: Run finished and held-out test
+
+Run `jetson_bs32_amp_202612052116` continued from epoch 20 and was **stopped manually at 02:20, during the epoch 120 validation**. It had levelled off: since about epoch 80, top-1 stayed between 87% and 89%, and micro-AP improved by only about 0.001 per new best, which kept resetting early stopping. `best_model.pth` is the **epoch 110** checkpoint, chosen on validation micro-AP. `last_checkpoint.pth` (epoch 119) is kept, so the run could be resumed.
+
+Validation (fold 3), selected epochs:
+
+| Epoch | Top-1 | Top-5 | mAP | micro-AP |
+|---|---|---|---|---|
+| 40 | 88.9% | 99.5% | 0.936 | 0.769 |
+| 60 | 86.7% | 99.5% | 0.929 | 0.775 |
+| 80 | 88.1% | 99.5% | 0.935 | 0.793 |
+| 100 | 87.1% | 99.5% | 0.930 | 0.800 |
+| **110** (best) | 87.1% | 99.8% | 0.931 | **0.801** |
+| 118 | 87.7% | 99.8% | 0.934 | 0.799 |
+
+**Held-out test (fold 4)** with `scripts/evaluate_holdout.py`:
+- Protocol: the same evaluator as validation (cosine, simulated two-sided pairs, post_mean). The gallery is all reference images except those in folds 3 and 4: 9,804 images, 4,902 types.
+- Queries: 626 two-sided pairs from 630 consumer images of 145 types.
+- Results are written to `holdout_fold4_metrics.json` in the run directory.
+
+| Query | Top-1 | Top-5 | mAP | micro-AP |
+|---|---|---|---|---|
+| Two-sided (front+back) | **89.3%** | **99.8%** | **0.942** | 0.771 |
+| Front only | 78.3% | 95.2% | 0.856 | 0.618 |
+| Back only | 76.2% | 94.4% | 0.843 | 0.569 |
+
+Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on fold 3 did not overfit.

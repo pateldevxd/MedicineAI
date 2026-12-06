@@ -2,7 +2,7 @@
 
 MedicineAI identifies prescription pills from photos. It takes a consumer photo of a pill, front and/or back, and retrieves the matching pill type from a reference gallery of **4,902 pill types**. It uses deep metric learning (a ResNet50 embedding network trained with combined classification and metric losses) and similarity search. All training, evaluation and retrieval run **on an 8 GB NVIDIA Jetson Orin NX edge device**, with no cloud GPU.
 
-> **Status:** training is under way. In the current run, fine-tuning lifted two-sided top-1 accuracy on the validation fold from **12.6% to 83.1%** (top-5: 99.2%), versus **about 1%** for earlier small-batch runs. Final held-out test results will be added when the run finishes.
+> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**.
 
 ---
 
@@ -35,25 +35,27 @@ consumer photo(s) ──► ResNet50 backbone ──► GAvP pooling ──► 2
 
 ## Results
 
-Data: the ePillID dataset (13,532 images, 4,902 pill types), using the official 5-fold consumer-image split. Validation is fold 3; the held-out test fold 4 is reserved.
+Data: the ePillID dataset (13,532 images, 4,902 pill types), using the official 5-fold consumer-image split. Validation (model selection) is fold 3, and the held-out test is fold 4.
 
 | Model | Setting | Top-1 | Top-5 | mAP |
 |---|---|---|---|---|
 | Frozen ImageNet ResNet50 + FAISS | one held-out query per class, all images as gallery* | 14.9% | 29.7% | n/a |
 | Fine-tuned, earlier attempt | batch 4–8, fp32, 1–5 epochs | 0.8% | 2.6% | 0.025 |
-| **Fine-tuned, this work** (epoch 20, run in progress) | batch 32, AMP, two-sided, validation fold | **83.1%** | **99.2%** | **0.901** |
+| Fine-tuned, this work: best epoch (110) on validation | batch 32, AMP, two-sided, fold 3 | 87.1% | 99.8% | 0.931 |
+| **Fine-tuned, this work: held-out test** | same checkpoint, two-sided, fold 4 (626 query pairs) | **89.3%** | **99.8%** | **0.942** |
+| Fine-tuned, held-out test, one photo only | front only / back only | 78.3% / 76.2% | 95.2% / 94.4% | 0.856 / 0.843 |
 
-\*The baseline used a simpler protocol, so its row is a reference point, not a like-for-like comparison. The fine-tuned rows use the benchmark's own evaluator. Final numbers on the untouched test fold will be reported here.
+\*The baseline used a simpler protocol, so its row is a reference point, not a like-for-like comparison. The fine-tuned rows use the benchmark's own evaluator (cosine similarity against the full 4,902-type reference gallery). The checkpoint was selected on fold 3 only, so fold 4 is an unbiased test. Two-sided queries combine the front and back photos; a single photo is clearly harder.
 
-Validation progress in the current run:
+Validation progress over 120 epochs (stopped manually once it had clearly levelled off; best checkpoint at epoch 110):
 
 ![Training curve: validation accuracy and ranking quality per epoch](docs/images/training_curve.png)
 
 
-| Epoch | 0 | 2 | 4 | 6 | 10 | 14 | 16 | 20 |
+| Epoch | 0 | 4 | 10 | 20 | 40 | 60 | 80 | 110 (best) |
 |---|---|---|---|---|---|---|---|---|
-| Top-1 | 12.6% | 39.9% | 53.4% | 65.0% | 74.3% | 79.7% | 82.3% | 83.1% |
-| micro-AP | 0.021 | 0.121 | 0.224 | 0.363 | 0.503 | 0.570 | 0.607 | 0.642 |
+| Top-1 | 12.6% | 53.4% | 74.3% | 83.1% | 88.9% | 86.7% | 88.1% | 87.1% |
+| micro-AP | 0.021 | 0.224 | 0.503 | 0.642 | 0.769 | 0.775 | 0.793 | 0.801 |
 
 ## Engineering highlights
 
@@ -109,7 +111,8 @@ scripts/train_jetson.sh classification_results/<run_dir>   # resume after an int
 
 ## Roadmap
 
-- [ ] Final held-out (fold 4) evaluation and a write-up against published ePillID results
+- [x] Final held-out (fold 4) evaluation: 89.3% top-1 / 99.8% top-5 (two-sided)
+- [ ] Write-up against published ePillID results
 - [ ] Export the embedding network to ONNX and TensorRT (fp16) for real-time inference on Jetson
 - [ ] FAISS gallery built from fine-tuned embeddings, plus an image-query REST API
 - [ ] Integrate NIH/NLM C3PI images (133k-image manifest; NDC-based label mapping and de-duplication)
