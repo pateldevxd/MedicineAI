@@ -31,3 +31,8 @@ graphviz==0.21
 # model export (ONNX -> TensorRT). TensorRT itself comes with JetPack (system package, trtexec)
 onnx==1.17.0
 protobuf==5.29.5
+
+# REST API (scripts/serve_api.py)
+fastapi==0.115.6
+uvicorn==0.34.0
+python-multipart==0.0.20
