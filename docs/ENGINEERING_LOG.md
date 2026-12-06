@@ -96,3 +96,20 @@ Validation (fold 3), selected epochs:
 | Back only | 76.2% | 94.4% | 0.843 | 0.569 |
 
 Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on fold 3 did not overfit.
+
+## 2026-12-06: TensorRT export and on-device benchmark
+
+- **ONNX export** (`scripts/export_onnx.py`): only the embedding branch (ResNet50 + GAvP + 2048-d MLP) of `best_model.pth` (epoch 110), opset 17, dynamic batch. Output 114.6 MB; it passes `onnx.checker`. New pinned dependencies: `onnx==1.17.0` and `protobuf==5.29.5`, the only additions; torch and numpy are unchanged. protobuf is pinned below 7.x, which pip would otherwise pick.
+- **Engine** (`scripts/build_trt_engine.sh`): trtexec from JetPack's TensorRT 10.3, `--fp16`, batch min/opt/max 1/8/32, 1 GB workspace. It builds in 380 s; the engine is 56 MB. Engines are specific to the device and TensorRT version, so they are not portable.
+- **Runtime** (`scripts/trt_embedder.py`): uses PyTorch CUDA tensors as buffers on a dedicated stream, so no pycuda is needed. The system `tensorrt` module is appended to `sys.path`.
+- **Accuracy check**: `evaluate_holdout.py --engine` uses the same fold 4 protocol. TensorRT fp16 gives top-1 89.30%, top-5 99.84%, mAP 0.9420 and micro-AP 0.7706. PyTorch gives 89.30%, 99.84%, 0.9420 and 0.7707. Results are in `holdout_fold4_metrics_trt_fp16.json`.
+- **Speed** (`scripts/benchmark_inference.py`; median times on GPU-resident inputs, 40 W):
+
+| Backend | Batch 1 | Batch 32 |
+|---|---|---|
+| PyTorch fp32 | 15.7 ms | 176 img/s |
+| PyTorch AMP fp16 | 19.3 ms | 281 img/s |
+| TensorRT fp16 | 3.4 ms | 1,050 img/s |
+
+  Embedding cosine similarity against PyTorch fp32 on 128 real test images: TensorRT mean 0.99999, minimum 0.99996.
+- AMP is slower than fp32 at batch 1: the autocast cast overhead dominates a single 224×224 image. It only pays off at larger batches.

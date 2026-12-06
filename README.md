@@ -2,7 +2,7 @@
 
 MedicineAI identifies prescription pills from photos. It takes a consumer photo of a pill, front and/or back, and retrieves the matching pill type from a reference gallery of **4,902 pill types**. It uses deep metric learning (a ResNet50 embedding network trained with combined classification and metric losses) and similarity search. All training, evaluation and retrieval run **on an 8 GB NVIDIA Jetson Orin NX edge device**, with no cloud GPU.
 
-> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**.
+> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy.
 
 ---
 
@@ -57,6 +57,18 @@ Validation progress over 120 epochs (stopped manually once it had clearly levell
 | Top-1 | 12.6% | 53.4% | 74.3% | 83.1% | 88.9% | 86.7% | 88.1% | 87.1% |
 | micro-AP | 0.021 | 0.224 | 0.503 | 0.642 | 0.769 | 0.775 | 0.793 | 0.801 |
 
+### On-device inference (TensorRT)
+
+The embedding network (the only part needed at query time) is exported to ONNX and compiled into a TensorRT fp16 engine on the Jetson. Speed is measured on the Jetson Orin NX at 40 W, as model time on preprocessed 224×224 images:
+
+| Backend | Latency, 1 photo | Throughput, batch 32 | Held-out top-1 / top-5 |
+|---|---|---|---|
+| PyTorch fp32 | 15.7 ms | 176 img/s | 89.3% / 99.8% |
+| PyTorch AMP (fp16 autocast) | 19.3 ms | 281 img/s | n/a |
+| **TensorRT fp16** | **3.4 ms** (4.7× faster) | **1,050 img/s** (6×) | **89.3% / 99.8%** |
+
+The TensorRT embeddings agree with PyTorch fp32 to a cosine similarity of at least 0.99996 on real test photos, and the engine scores the same on the held-out fold when run through the benchmark's own evaluator. The engine is 56 MB, against 115 MB for the fp32 ONNX model.
+
 ## Engineering highlights
 
 These are the problems I diagnosed and fixed to make research code from a datacenter GPU run reliably on an edge device:
@@ -66,7 +78,8 @@ These are the problems I diagnosed and fixed to make research code from a datace
 3. **Fixed an out-of-memory crash caused by a leak.** Training was killed by the Linux OOM killer after about 10 epochs. Process-level memory tracking (RSS and swap) traced it to the evaluator creating a 3-million-point matplotlib precision-recall figure at every validation and never closing it, which leaked 300–600 MB each time. After the fix, process memory stays flat at about 2.37 GB across validations.
 4. **Exactly resumable training.** Each epoch saves an atomic checkpoint with the model, optimizer, LR scheduler, AMP scaler, early-stopping state, metric history and RNG states. After the OOM crash, training resumed from the last epoch with no lost progress beyond one epoch. A one-command `tmux` launcher handles new and resumed runs, with per-run configs, logs and `tegrastats` telemetry.
 5. **Ported legacy code to a modern stack.** The original code targeted Python 3.6 and Azure ML. It now runs on PyTorch 2.8 (CUDA 12.6, Jetson sm_87 build), NumPy 1.26 and scikit-learn 1.7. That required a local experiment logger in place of Azure ML, loading a LabelEncoder pickle from scikit-learn 0.19, NumPy alias compatibility for imgaug, and tensor-API fixes.
-6. **Corrected a metric misreading.** An earlier report quoted "79.87% top-1" for a checkpoint whose real top-1 was 0.80%, a decimal-place misread. Auditing the evaluation code caught it, and each result now records the metric definition it was computed with.
+6. **Edge deployment with verified accuracy.** I exported the embedding branch to ONNX with a dynamic batch size and built a TensorRT fp16 engine. A small runtime wrapper uses PyTorch CUDA buffers on a dedicated stream, so it needs no extra CUDA bindings. It plugs into the original evaluator, which proved the 4.7× faster engine loses no accuracy.
+7. **Corrected a metric misreading.** An earlier report quoted "79.87% top-1" for a checkpoint whose real top-1 was 0.80%, a decimal-place misread. Auditing the evaluation code caught it, and each result now records the metric definition it was computed with.
 
 ## Hardware and stack
 
@@ -75,6 +88,7 @@ These are the problems I diagnosed and fixed to make research code from a datace
 | Device | NVIDIA Jetson Orin NX 8 GB (Seeed reComputer), Ampere GPU with 1,024 CUDA cores, 6× Cortex-A78AE |
 | Software | JetPack 6.2 (L4T R36.4.3), CUDA 12.6, cuDNN 9.3, Ubuntu 22.04 |
 | ML | PyTorch 2.8 and torchvision 0.23 (Jetson wheels), FAISS, scikit-learn, imgaug |
+| Deployment | ONNX (opset 17), TensorRT 10.3 fp16 engine built with `trtexec` |
 | Ops | Remote access through Tailscale and VS Code Remote-SSH, `tmux`, `tegrastats` |
 
 ## Repository layout
@@ -86,6 +100,11 @@ MedicineAI/
 ├── scripts/
 │   ├── train_jetson.sh            # launch / resume a training run in tmux (per-run logs + telemetry)
 │   ├── summarize_run.py           # per-epoch metrics table + training-curve figure from a run's logs
+│   ├── evaluate_holdout.py        # held-out test-fold evaluation (PyTorch checkpoint or TensorRT engine)
+│   ├── export_onnx.py             # export the embedding network to ONNX (dynamic batch)
+│   ├── build_trt_engine.sh        # build a TensorRT fp16 engine with trtexec
+│   ├── trt_embedder.py            # TensorRT runtime wrapper (PyTorch CUDA buffers)
+│   ├── benchmark_inference.py     # latency/throughput: PyTorch fp32 / AMP vs TensorRT
 │   ├── evaluate_trained_model.py  # standalone two-sided retrieval evaluation of a checkpoint
 │   ├── extract_features.py        # ImageNet ResNet50 embeddings (baseline)
 │   ├── build_faiss_index.py       # FAISS inner-product index over embeddings
@@ -107,13 +126,20 @@ pip install -r requirements.txt
 # Download the ePillID data (see the upstream repo) into datasets/ePillID/ePillID_data/
 scripts/train_jetson.sh                       # new run (batch 32, AMP); prints the run directory
 scripts/train_jetson.sh classification_results/<run_dir>   # resume after an interruption
+
+RUN=classification_results/<run_dir>
+python scripts/evaluate_holdout.py $RUN                     # final test on held-out fold 4
+python scripts/export_onnx.py $RUN                          # -> $RUN/export/embedding_resnet50.onnx
+scripts/build_trt_engine.sh $RUN fp16                       # -> TensorRT engine (about 6 min on Orin NX)
+python scripts/evaluate_holdout.py $RUN --engine export/embedding_resnet50_fp16.engine
+python scripts/benchmark_inference.py $RUN                  # speed: PyTorch vs TensorRT
 ```
 
 ## Roadmap
 
 - [x] Final held-out (fold 4) evaluation: 89.3% top-1 / 99.8% top-5 (two-sided)
 - [ ] Write-up against published ePillID results
-- [ ] Export the embedding network to ONNX and TensorRT (fp16) for real-time inference on Jetson
+- [x] Export the embedding network to ONNX and TensorRT (fp16): 3.4 ms per photo, with no accuracy loss
 - [ ] FAISS gallery built from fine-tuned embeddings, plus an image-query REST API
 - [ ] Integrate NIH/NLM C3PI images (133k-image manifest; NDC-based label mapping and de-duplication)
 - [ ] Five-fold cross-validation
