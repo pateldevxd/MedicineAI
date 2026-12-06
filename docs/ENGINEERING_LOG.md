@@ -156,7 +156,7 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 
 | Models | TTA | Top-1 | Top-5 | mAP | Front only / back only top-1 | Time on Jetson |
 |---|---|---|---|---|---|---|
-| 1 | none | 89.30% | 99.84% | 0.942 | 78.3% / 76.2% | about 50 s |
+| 1 | none | 89.30% | 99.84% | 0.942 | 78.3% / 76.2% | 137 s |
 | 1 | rot4 | 90.58% | 99.84% | 0.949 | 77.2% / 78.1% | 202 s |
 | 2 (+ fold 0) | none | 90.89% | 99.84% | 0.952 | 79.7% / 79.7% | 148 s |
 | 2 | rot4 | 92.49% | 99.84% | 0.960 | 80.5% / 79.9% | about 340 s |
