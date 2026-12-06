@@ -2,7 +2,7 @@
 
 MedicineAI identifies prescription pills from photos. It takes a consumer photo of a pill, front and/or back, and retrieves the matching pill type from a reference gallery of **4,902 pill types**. It uses deep metric learning (a ResNet50 embedding network trained with combined classification and metric losses) and similarity search. All training, evaluation and retrieval run **on an 8 GB NVIDIA Jetson Orin NX edge device**, with no cloud GPU.
 
-> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy.
+> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A FAISS search tool and REST API identify a pill from a front and back photo in about **50 ms** end to end.
 
 ---
 
@@ -69,6 +69,40 @@ The embedding network (the only part needed at query time) is exported to ONNX a
 
 The TensorRT embeddings agree with PyTorch fp32 to a cosine similarity of at least 0.99996 on real test photos, and the engine scores the same on the held-out fold when run through the benchmark's own evaluator. The engine is 56 MB, against 115 MB for the fp32 ONNX model.
 
+## Try it: identify a pill
+
+The fine-tuned model embeds all 9,804 reference images (4,902 pill types) into a FAISS index. A query photo is matched against every reference image, scored per pill type, and with two photos the front and back scores are averaged. This is exactly the benchmark's scoring: run on the held-out fold, the tool reproduces the measured **89.3% top-1 / 99.8% top-5**.
+
+```bash
+RUN=classification_results/<run_dir>
+python scripts/build_gallery.py $RUN                        # embed the gallery (14 s with TensorRT)
+python scripts/pill_search.py front.jpg back.jpg --run_dir $RUN
+```
+
+```
+2 photo(s), 36.1 ms, gallery of 9804 reference images / 4902 pill types
+
+rank NDC product   score   pill type id             best-matching reference
+1    63010-0027    0.951   63010-0027-70_141B8A3C   fcn_mix_weight/dr_224/63010-0027-70_PART_1_OF_1_CHAL10_SB_141B8A3C.jpg
+2    53808-0809    0.690   32b1d2996aa8f23838fb...  segmented_nih_pills_224/53808-0809_0_0.jpg
+3    00456-1550    0.653   00456-1550-60_0D1C8694   fcn_mix_weight/dr_224/00456-1550-60_PART_1_OF_1_CHAL10_SB_0D1C8694.jpg
+```
+
+As a REST API (FastAPI; binds to localhost by default; interactive docs at `/docs`):
+
+```bash
+python scripts/serve_api.py --run_dir $RUN                  # http://127.0.0.1:8000
+curl -X POST 127.0.0.1:8000/identify -F front=@front.jpg -F back=@back.jpg -F k=5
+```
+
+| End to end on the Jetson (TensorRT fp16) | Time |
+|---|---|
+| One photo: decode, embed, search 9,804 references, rank | about 26 ms |
+| Two photos through the CLI | about 36 ms |
+| Two photos over HTTP (`/identify`) | about 50 ms |
+
+The model was trained on ePillID consumer photos, which are segmented 224×224 crops of a single pill. Photos taken differently, such as uncropped, several pills, or unusual lighting, will score lower until a pill detection or cropping step is added.
+
 ## Engineering highlights
 
 These are the problems I diagnosed and fixed to make research code from a datacenter GPU run reliably on an edge device:
@@ -79,7 +113,8 @@ These are the problems I diagnosed and fixed to make research code from a datace
 4. **Exactly resumable training.** Each epoch saves an atomic checkpoint with the model, optimizer, LR scheduler, AMP scaler, early-stopping state, metric history and RNG states. After the OOM crash, training resumed from the last epoch with no lost progress beyond one epoch. A one-command `tmux` launcher handles new and resumed runs, with per-run configs, logs and `tegrastats` telemetry.
 5. **Ported legacy code to a modern stack.** The original code targeted Python 3.6 and Azure ML. It now runs on PyTorch 2.8 (CUDA 12.6, Jetson sm_87 build), NumPy 1.26 and scikit-learn 1.7. That required a local experiment logger in place of Azure ML, loading a LabelEncoder pickle from scikit-learn 0.19, NumPy alias compatibility for imgaug, and tensor-API fixes.
 6. **Edge deployment with verified accuracy.** I exported the embedding branch to ONNX with a dynamic batch size and built a TensorRT fp16 engine. A small runtime wrapper uses PyTorch CUDA buffers on a dedicated stream, so it needs no extra CUDA bindings. It plugs into the original evaluator, which proved the 4.7× faster engine loses no accuracy.
-7. **Corrected a metric misreading.** An earlier report quoted "79.87% top-1" for a checkpoint whose real top-1 was 0.80%, a decimal-place misread. Auditing the evaluation code caught it, and each result now records the metric definition it was computed with.
+7. **A search tool verified against the benchmark.** The FAISS search pipeline re-implements the evaluator's scoring (best match per pill type, front/back averaging). Running it on the benchmark's own held-out query pairs gives the same accuracy to the decimal, and it evaluates the fold in 4 s, against 2 min for the original evaluator.
+8. **Corrected a metric misreading.** An earlier report quoted "79.87% top-1" for a checkpoint whose real top-1 was 0.80%, a decimal-place misread. Auditing the evaluation code caught it, and each result now records the metric definition it was computed with.
 
 ## Hardware and stack
 
@@ -88,7 +123,7 @@ These are the problems I diagnosed and fixed to make research code from a datace
 | Device | NVIDIA Jetson Orin NX 8 GB (Seeed reComputer), Ampere GPU with 1,024 CUDA cores, 6× Cortex-A78AE |
 | Software | JetPack 6.2 (L4T R36.4.3), CUDA 12.6, cuDNN 9.3, Ubuntu 22.04 |
 | ML | PyTorch 2.8 and torchvision 0.23 (Jetson wheels), FAISS, scikit-learn, imgaug |
-| Deployment | ONNX (opset 17), TensorRT 10.3 fp16 engine built with `trtexec` |
+| Deployment | ONNX (opset 17), TensorRT 10.3 fp16 engine built with `trtexec`, FAISS, FastAPI and uvicorn |
 | Ops | Remote access through Tailscale and VS Code Remote-SSH, `tmux`, `tegrastats` |
 
 ## Repository layout
@@ -105,6 +140,10 @@ MedicineAI/
 │   ├── build_trt_engine.sh        # build a TensorRT fp16 engine with trtexec
 │   ├── trt_embedder.py            # TensorRT runtime wrapper (PyTorch CUDA buffers)
 │   ├── benchmark_inference.py     # latency/throughput: PyTorch fp32 / AMP vs TensorRT
+│   ├── build_gallery.py           # embed the reference gallery with the fine-tuned model -> FAISS index
+│   ├── pill_search.py             # identify a pill from 1-2 photos (CLI + PillSearcher class)
+│   ├── evaluate_search.py         # verify the search tool against the benchmark on the held-out fold
+│   ├── serve_api.py               # FastAPI REST service: POST /identify
 │   ├── evaluate_trained_model.py  # standalone two-sided retrieval evaluation of a checkpoint
 │   ├── extract_features.py        # ImageNet ResNet50 embeddings (baseline)
 │   ├── build_faiss_index.py       # FAISS inner-product index over embeddings
@@ -133,6 +172,9 @@ python scripts/export_onnx.py $RUN                          # -> $RUN/export/emb
 scripts/build_trt_engine.sh $RUN fp16                       # -> TensorRT engine (about 6 min on Orin NX)
 python scripts/evaluate_holdout.py $RUN --engine export/embedding_resnet50_fp16.engine
 python scripts/benchmark_inference.py $RUN                  # speed: PyTorch vs TensorRT
+python scripts/build_gallery.py $RUN                        # FAISS gallery from fine-tuned embeddings
+python scripts/evaluate_search.py $RUN                      # search tool reproduces the held-out accuracy
+python scripts/serve_api.py --run_dir $RUN                  # REST API on 127.0.0.1:8000
 ```
 
 ## Roadmap
@@ -140,7 +182,9 @@ python scripts/benchmark_inference.py $RUN                  # speed: PyTorch vs 
 - [x] Final held-out (fold 4) evaluation: 89.3% top-1 / 99.8% top-5 (two-sided)
 - [ ] Write-up against published ePillID results
 - [x] Export the embedding network to ONNX and TensorRT (fp16): 3.4 ms per photo, with no accuracy loss
-- [ ] FAISS gallery built from fine-tuned embeddings, plus an image-query REST API
+- [x] FAISS gallery built from fine-tuned embeddings, a search CLI and a REST API (about 50 ms per query)
+- [ ] Pill detection and cropping for uncropped phone photos
+- [ ] Map NDC codes to drug names (openFDA NDC directory)
 - [ ] Integrate NIH/NLM C3PI images (133k-image manifest; NDC-based label mapping and de-duplication)
 - [ ] Five-fold cross-validation
 

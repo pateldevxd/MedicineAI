@@ -113,3 +113,11 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 
   Embedding cosine similarity against PyTorch fp32 on 128 real test images: TensorRT mean 0.99999, minimum 0.99996.
 - AMP is slower than fp32 at batch 1: the autocast cast overhead dominates a single 224×224 image. It only pays off at larger batches.
+
+## 2026-12-06: Fine-tuned FAISS gallery, search tool and REST API
+
+- **Gallery** (`scripts/build_gallery.py`): all 9,804 reference images (4,902 pill types) embedded with the TensorRT fp16 engine in 13.9 s (704 img/s including JPEG decoding). The L2-normalized vectors go into `faiss.IndexFlatIP`, an exact cosine search. Output: `<run>/gallery/{index.faiss (80 MB), gallery.csv, meta.json}`. Exact search is fine at this size; an approximate index (IVF or HNSW) only becomes worthwhile with far larger galleries.
+- **Search** (`scripts/pill_search.py`): uses the same scoring as `MetricEmbeddingEvaluator`. A pill type's score is its best-matching reference image (max over front and back references); two photos are combined with post_mean. Preprocessing resizes the shorter side to 224 and center-crops, which leaves the dataset's 224×224 crops unchanged. NIH pill types have hash IDs, so the NDC product code is built from `label_code_id`/`prod_code_id`.
+- **Verification** (`scripts/evaluate_search.py`): runs the benchmark's own `create_simul_query_pairids` on fold 4, giving 626 pairs. The search tool gives two-sided top-1 0.8930 and top-5 0.9984, with per-photo top-1 of 0.7827 and 0.7620, an exact match with `evaluate_holdout.py`. Over all 745 single test photos: top-1 78.5%, top-5 95.6%. The whole fold takes 4.2 s.
+- **API** (`scripts/serve_api.py`): FastAPI and uvicorn. `POST /identify` takes a front photo and an optional back photo, plus k. `GET /health` reports status. It binds to 127.0.0.1, caps uploads at 10 MB, returns 400 for non-images, and a lock serializes access to the single TensorRT context. Tested: one photo returns the correct type; two photos take about 50 ms per HTTP request. New pinned dependencies are fastapi 0.115.6, uvicorn 0.34.0 and python-multipart 0.0.20; these are new packages only, and nothing existing changed.
+- **Limitation**: the model has only seen segmented single-pill crops. Real phone photos need a detection or cropping stage first, which is on the roadmap.
