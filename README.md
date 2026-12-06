@@ -148,7 +148,7 @@ MedicineAI/
 │   ├── extract_features.py        # ImageNet ResNet50 embeddings (baseline)
 │   ├── build_faiss_index.py       # FAISS inner-product index over embeddings
 │   ├── evaluate_retrieval.py / evaluate_heldout.py / analyze_errors.py   # baseline evaluation
-│   └── search_pills.py / visual_search.py   # query the index with an image
+│   └── search_pills.py / visual_search.py   # query the baseline (ImageNet) index with an image
 └── docs/ENGINEERING_LOG.md   # audit findings, experiments, bugs and fixes
 ```
 
