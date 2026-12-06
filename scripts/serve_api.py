@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""REST API for pill identification (FastAPI + the TensorRT/FAISS search pipeline).
+"""Pill identification web app and REST API (FastAPI + the TensorRT/FAISS search pipeline).
 
     python scripts/serve_api.py --run_dir classification_results/<run_dir> [--host 127.0.0.1] [--port 8000]
 
-Endpoints:
+Open http://127.0.0.1:8000 for the web page (upload a front and/or back photo, or try a
+held-out test example). Endpoints:
+    GET  /            web page (scripts/web/index.html)
     GET  /health      model/gallery status
     POST /identify    multipart form: front=<image> (required), back=<image> (optional), k=<int, default 5>
-                      -> top-k pill types (NDC product code, score, best-matching reference image)
-Interactive docs at /docs.
+                      -> top-k pill types: drug name, NDC product code, score, best-matching reference image
+    GET  /example     identify a random front+back pair from the held-out test fold (for demos)
+    GET  /image       a dataset image by its path; only images of the gallery and the test fold are served
+Interactive API docs at /docs.
 
 The server binds to 127.0.0.1 by default. To use it from another machine, go through an
 SSH tunnel or a private network such as Tailscale rather than exposing it publicly.
@@ -15,33 +19,64 @@ This is a research demo, not a medical device: never use it to decide what medic
 """
 import argparse
 import io
+import random
 import sys
 import threading
 from pathlib import Path
+from urllib.parse import quote
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "scripts"))
 
+import pandas as pd  # noqa: E402
 import uvicorn  # noqa: E402
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse  # noqa: E402
 from PIL import UnidentifiedImageError  # noqa: E402
 
 from pill_search import PillSearcher  # noqa: E402
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 DISCLAIMER = "Research demo, not a medical device. Do not use it to identify medication for real use."
+DATA_ROOT = PROJECT / "datasets/ePillID/ePillID_data"
+TEST_CSV = DATA_ROOT / "folds/pilltypeid_nih_sidelbls0.01_metric_5folds/base/pilltypeid_nih_sidelbls0.01_metric_5folds_4.csv"
+PAGE = PROJECT / "scripts/web/index.html"
+
+
+def image_url(path):
+    return "/image?path=" + quote(path)
 
 
 def create_app(searcher: PillSearcher) -> FastAPI:
     app = FastAPI(title="MedicineAI pill identification",
                   description="Identify a pill type from a front and/or back photo. " + DISCLAIMER,
-                  version="1.0")
+                  version="1.1")
     lock = threading.Lock()          # one TensorRT execution context: serialize GPU work
+    image_root = (DATA_ROOT / "classification_data").resolve()
+
+    # held-out test pairs for /example, and the allow-list of servable images
+    test = pd.read_csv(TEST_CSV)
+    pairs = []
+    for label, g in test.groupby("pilltype_id"):
+        fronts, backs = g[g["is_front"]]["image_path"].tolist(), g[~g["is_front"]]["image_path"].tolist()
+        pairs += [(label, f, b) for f in fronts for b in backs]
+    servable = set(searcher.gallery["image_path"]) | set(test["image_path"])
+
+    def with_urls(out):
+        for r in out["results"]:
+            r["reference_image_url"] = image_url(r["best_matching_reference"])
+        out["disclaimer"] = DISCLAIMER
+        return out
+
+    @app.get("/", response_class=HTMLResponse)
+    def page():
+        return PAGE.read_text()
 
     @app.get("/health")
     def health():
         return {"status": "ok", "gallery_vectors": int(searcher.index.ntotal),
-                "pill_types": int(len(searcher.types)), "backend": searcher.meta.get("backend")}
+                "pill_types": int(len(searcher.types)), "backend": searcher.meta.get("backend"),
+                "drug_names": len(searcher.names)}
 
     @app.post("/identify")
     def identify(front: UploadFile = File(...), back: UploadFile | None = File(None), k: int = Form(5)):
@@ -60,8 +95,31 @@ def create_app(searcher: PillSearcher) -> FastAPI:
                 out = searcher.identify(photos, k=k)
         except (UnidentifiedImageError, OSError):
             raise HTTPException(400, "could not read the uploaded file as an image")
-        out["disclaimer"] = DISCLAIMER
-        return out
+        return with_urls(out)
+
+    @app.get("/example")
+    def example(k: int = 5):
+        if not 1 <= k <= 50:
+            raise HTTPException(422, "k must be between 1 and 50")
+        label, f, b = random.choice(pairs)
+        with lock:
+            out = searcher.identify([image_root / f, image_root / b], k=k)
+        ndc = searcher.ndc[label]
+        drug = searcher.names.get(ndc, {})
+        out["query_image_urls"] = [image_url(f), image_url(b)]
+        out["truth"] = {"pilltype_id": label, "ndc_product": ndc, "name": drug.get("name", ""),
+                        "strength": drug.get("strength", ""), "labeler": drug.get("labeler", "")}
+        out["truth_rank"] = next((r["rank"] for r in out["results"] if r["pilltype_id"] == label), None)
+        return with_urls(out)
+
+    @app.get("/image")
+    def image(path: str):
+        if path not in servable:
+            raise HTTPException(404, "unknown image")
+        full = (image_root / path).resolve()
+        if image_root not in full.parents or not full.is_file():
+            raise HTTPException(404, "unknown image")
+        return FileResponse(full, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
     return app
 
