@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedicineAI · Pill identification</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --fg: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
+    --accent: #257de0; --accent-fg: #ffffff; --ok: #1a7f4b; --ok-bg: #e5f4ec; --warn-bg: #fff4e0; --warn: #8a5a00;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #1f1f1d; --fg: #ecece8; --muted: #a3a39c; --line: #34342f;
+            --accent: #5aa2f0; --accent-fg: #0d1620; --ok: #6fd39d; --ok-bg: #173225; --warn-bg: #33270f; --warn: #f0c36b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 4px 0 24px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+  .drops { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .drop { position: relative; border: 1.5px dashed var(--line); border-radius: var(--radius); min-height: 190px;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+          cursor: pointer; text-align: center; padding: 12px; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); }
+  .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .drop img { max-width: 150px; max-height: 150px; border-radius: 8px; display: none; }
+  .drop.has img { display: block; }
+  .drop.has .hint { display: none; }
+  .drop .label { font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .clear { position: absolute; top: 8px; right: 8px; z-index: 2; display: none; border: 0; background: var(--line);
+           color: var(--fg); border-radius: 999px; width: 26px; height: 26px; cursor: pointer; font-size: 15px; line-height: 1; }
+  .drop.has .clear { display: block; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; align-items: center; }
+  button.primary, button.secondary { border-radius: 8px; padding: 10px 18px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-fg); border: 1px solid var(--accent); }
+  button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { color: var(--muted); font-size: 14px; }
+  #status.error { color: #c0392b; }
+  .truth { margin: 20px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--ok-bg); color: var(--ok); display: none; }
+  .truth.miss { background: var(--warn-bg); color: var(--warn); }
+  .results { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 10px; }
+  .card { display: grid; grid-template-columns: 32px 84px 1fr; gap: 14px; align-items: center;
+          background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .card.top { border-color: var(--accent); }
+  .card.correct { box-shadow: inset 4px 0 0 var(--ok); }
+  .rank { font-size: 20px; font-weight: 600; color: var(--muted); text-align: center; }
+  .card img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; background: var(--line); }
+  .name { font-weight: 600; font-size: 16px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .score { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--muted);
+           font-variant-numeric: tabular-nums; }
+  .bar { flex: 0 1 180px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+           background: var(--ok-bg); color: var(--ok); margin-left: 6px; vertical-align: 2px; }
+  footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+  footer strong { color: var(--fg); }
+  @media (max-width: 520px) { .card { grid-template-columns: 24px 64px 1fr; } .card img { width: 64px; height: 64px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>MedicineAI</h1>
+  <p class="sub">Identify a prescription pill from photos of its front and back. The model runs on an NVIDIA Jetson and compares your photos with 9,804 reference images of 4,902 pill types.</p>
+
+  <section class="panel" aria-label="Photos">
+    <div class="drops">
+      <label class="drop" id="drop-front">
+        <button type="button" class="clear" aria-label="Remove front photo">×</button>
+        <img alt="Front photo preview">
+        <span class="hint"><span class="label">Front photo</span><br>Drop an image or click to choose</span>
+        <input type="file" accept="image/*" id="front" aria-label="Front photo">
+      </label>
+      <label class="drop" id="drop-back">
+        <button type="button" class="clear" aria-label="Remove back photo">×</button>
+        <img alt="Back photo preview">
+        <span class="hint"><span class="label">Back photo</span> (optional)<br>Two photos are much more accurate</span>
+        <input type="file" accept="image/*" id="back" aria-label="Back photo">
+      </label>
+    </div>
+    <div class="actions">
+      <button class="primary" id="identify" disabled>Identify pill</button>
+      <button class="secondary" id="example">Try a test example</button>
+      <span id="status" role="status" aria-live="polite"></span>
+    </div>
+    <p class="hint" style="margin:12px 0 0">Works best with one pill, centered, filling most of the photo.</p>
+  </section>
+
+  <div class="truth" id="truth" role="status"></div>
+  <ol class="results" id="results" aria-label="Matching pill types"></ol>
+
+  <footer>
+    <strong>Research demo, not a medical device.</strong> Never use it to decide what medication to take; confirm any pill with a pharmacist.
+    Drug names come from the FDA National Drug Code directory. Model: ResNet50 metric learning on the ePillID benchmark (89.3% top-1 on held-out test pairs).
+  </footer>
+</main>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const files = { front: null, back: null };
+  const statusEl = $('status');
+
+  function setStatus(text, isError) {
+    statusEl.textContent = text;
+    statusEl.classList.toggle('error', !!isError);
+  }
+
+  function setupDrop(side) {
+    const drop = $('drop-' + side), input = $(side), img = drop.querySelector('img');
+    function use(file) {
+      if (!file || !file.type.startsWith('image/')) { setStatus('Please choose an image file.', true); return; }
+      files[side] = file;
+      img.src = URL.createObjectURL(file);
+      drop.classList.add('has');
+      $('identify').disabled = !files.front;
+      setStatus('');
+    }
+    input.addEventListener('change', () => use(input.files[0]));
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); use(e.dataTransfer.files[0]); });
+    drop.querySelector('.clear').addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      files[side] = null; input.value = ''; img.removeAttribute('src'); drop.classList.remove('has');
+      $('identify').disabled = !files.front;
+    });
+  }
+
+  function showPreview(side, url) {
+    const drop = $('drop-' + side);
+    drop.querySelector('img').src = url;
+    drop.classList.add('has');
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function render(out, truthId) {
+    const list = $('results');
+    list.replaceChildren();
+    out.results.forEach((r) => {
+      const li = el('li', 'card' + (r.rank === 1 ? ' top' : '') + (truthId && r.pilltype_id === truthId ? ' correct' : ''));
+      li.appendChild(el('div', 'rank', String(r.rank)));
+      const img = el('img');
+      img.src = r.reference_image_url; img.alt = 'Reference image of ' + (r.name || r.ndc_product); img.loading = 'lazy';
+      li.appendChild(img);
+      const body = el('div');
+      const name = el('div', 'name', [r.name, r.strength].filter(Boolean).join(' ') || 'No FDA name on record');
+      if (truthId && r.pilltype_id === truthId) name.appendChild(el('span', 'badge', 'Correct'));
+      body.appendChild(name);
+      const details = [r.generic_name && r.generic_name.toLowerCase() !== (r.name || '').toLowerCase() ? r.generic_name : '',
+                       r.dosage_form ? r.dosage_form.toLowerCase() : ''].filter(Boolean).join(' · ');
+      if (details) body.appendChild(el('div', 'meta', details));
+      body.appendChild(el('div', 'meta', [r.labeler, 'NDC ' + r.ndc_product].filter(Boolean).join(' · ')));
+      const score = el('div', 'score');
+      const bar = el('div', 'bar'), fill = el('span');
+      fill.style.width = Math.max(0, Math.min(1, r.score)) * 100 + '%';
+      bar.appendChild(fill);
+      score.append(bar, el('span', '', 'match ' + r.score.toFixed(3)));
+      body.appendChild(score);
+      li.appendChild(body);
+      list.appendChild(li);
+    });
+    setStatus(out.n_photos + ' photo' + (out.n_photos > 1 ? 's' : '') + ' · answered in ' + Math.round(out.elapsed_ms) + ' ms');
+  }
+
+  async function call(url, options) {
+    const res = await fetch(url, options);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || ('request failed (' + res.status + ')'));
+    return body;
+  }
+
+  $('identify').addEventListener('click', async () => {
+    if (!files.front) return;
+    const form = new FormData();
+    form.append('front', files.front);
+    if (files.back) form.append('back', files.back);
+    form.append('k', '5');
+    $('truth').style.display = 'none';
+    setStatus('Identifying…');
+    $('identify').disabled = true;
+    try { render(await call('/identify', { method: 'POST', body: form })); }
+    catch (err) { setStatus(err.message, true); }
+    finally { $('identify').disabled = !files.front; }
+  });
+
+  $('example').addEventListener('click', async () => {
+    setStatus('Running a held-out test example…');
+    $('example').disabled = true;
+    try {
+      const out = await call('/example?k=5');
+      files.front = files.back = null;
+      ['front', 'back'].forEach((s, i) => { $(s).value = ''; showPreview(s, out.query_image_urls[i]); });
+      $('identify').disabled = true;
+      const t = out.truth, truth = $('truth');
+      const name = [t.name, t.strength].filter(Boolean).join(' ') || 'NDC ' + t.ndc_product;
+      truth.textContent = out.truth_rank
+        ? 'Test example: the true pill is ' + name + ' (' + t.labeler + '). The model ranked it #' + out.truth_rank + '.'
+        : 'Test example: the true pill is ' + name + ' (' + t.labeler + '). It is not in the top 5 this time.';
+      truth.classList.toggle('miss', !out.truth_rank || out.truth_rank > 1);
+      truth.style.display = 'block';
+      render(out, t.pilltype_id);
+    } catch (err) { setStatus(err.message, true); }
+    finally { $('example').disabled = false; }
+  });
+
+  setupDrop('front');
+  setupDrop('back');
+  // /?example runs a held-out test example on load (handy for demos and screenshots)
+  if (new URLSearchParams(location.search).has('example')) $('example').click();
+})();
+</script>
+</body>
+</html>
