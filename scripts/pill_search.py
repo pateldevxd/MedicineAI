@@ -7,6 +7,8 @@ cosine search over the reference gallery (FAISS IndexFlatIP, built by
 scripts/build_gallery.py) -> per pill type, the best-matching reference image ->
 with two photos, the mean of the front and back scores. This is the same scoring as
 the benchmark evaluator (cosine, max over a type's references, post_mean over sides).
+Drug names come from the FDA NDC directory (data/pill_names.csv, built by
+scripts/build_ndc_names.py).
 
 Usage:
     python scripts/pill_search.py front.jpg [back.jpg] --run_dir classification_results/<run_dir> [-k 5]
@@ -32,6 +34,7 @@ import torchvision.transforms as T  # noqa: E402
 from PIL import Image  # noqa: E402
 
 IMG_SIZE = 224
+NAMES_CSV = PROJECT / "data/pill_names.csv"      # built by scripts/build_ndc_names.py (FDA NDC directory)
 IMAGENET_MEAN, IMAGENET_STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 
 # identical to the benchmark's torch_transform for its 224x224 crops; other sizes are
@@ -82,6 +85,11 @@ class PillSearcher:
         # NDC product code (labeler-product) per type; NIH pill types have hash ids, so build it from the codes
         codes = self.gallery.groupby("pilltype_id")[["label_code_id", "prod_code_id"]].first()
         self.ndc = {t: f"{int(r.label_code_id):05d}-{int(r.prod_code_id):04d}" for t, r in codes.iterrows()}
+        # drug names per NDC product (optional)
+        self.names = {}
+        if NAMES_CSV.exists():
+            names = pd.read_csv(NAMES_CSV, dtype=str).fillna("")
+            self.names = {r["ndc_product"]: r for r in names.to_dict("records")}
         self.embed = make_embedder(run_dir, engine=engine, use_pytorch=use_pytorch)
 
     def type_scores(self, emb):
@@ -113,10 +121,17 @@ class PillSearcher:
         for rank, t in enumerate(top, 1):
             per_photo = [float(s) for s in scores[:, t]]
             ref = self.gallery.iloc[best_row[int(np.argmax(scores[:, t])), t]]
+            ndc = self.ndc[self.types[t]]
+            drug = self.names.get(ndc, {})
             results.append({
                 "rank": rank,
                 "pilltype_id": str(self.types[t]),
-                "ndc_product": self.ndc[self.types[t]],
+                "ndc_product": ndc,
+                "name": drug.get("name", ""),
+                "generic_name": drug.get("generic_name", ""),
+                "strength": drug.get("strength", ""),
+                "dosage_form": drug.get("dosage_form", ""),
+                "labeler": drug.get("labeler", ""),
                 "score": round(float(combined[t]), 4),
                 "score_per_photo": [round(s, 4) for s in per_photo],
                 "best_matching_reference": str(ref["image_path"]),
@@ -142,10 +157,12 @@ def main():
         return
     print(f"{out['n_photos']} photo(s), {out['elapsed_ms']} ms, gallery of "
           f"{searcher.index.ntotal} reference images / {len(searcher.types)} pill types\n")
-    print(f"{'rank':<5}{'NDC product':<13}{'score':>6}   {'pill type id':<24} best-matching reference")
+    print(f"{'rank':<5}{'score':>6}  {'NDC product':<12}{'drug (FDA NDC directory)':<34}labeler")
     for r in out["results"]:
-        pid = r["pilltype_id"] if len(r["pilltype_id"]) <= 24 else r["pilltype_id"][:21] + "..."
-        print(f"{r['rank']:<5}{r['ndc_product']:<13}{r['score']:>6.3f}   {pid:<24} {r['best_matching_reference']}")
+        drug = " ".join(x for x in (r["name"], r["strength"]) if x) or "(no FDA record)"
+        drug = drug if len(drug) <= 32 else drug[:29] + "..."
+        print(f"{r['rank']:<5}{r['score']:>6.3f}  {r['ndc_product']:<12}{drug:<34}{r['labeler'][:30]}")
+    print("\nResearch demo, not a medical device: confirm any pill with a pharmacist.")
 
 
 if __name__ == "__main__":
