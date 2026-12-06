@@ -27,3 +27,7 @@ opencv-python-headless==4.10.0.84
 faiss-cpu==1.16.0
 annoy==1.17.3
 graphviz==0.21
+
+# model export (ONNX -> TensorRT). TensorRT itself comes with JetPack (system package, trtexec)
+onnx==1.17.0
+protobuf==5.29.5
