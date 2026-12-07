@@ -5,6 +5,9 @@
 #   scripts/train_jetson.sh <existing_run_dir>   # resume from <run_dir>/last_checkpoint.pth
 #
 # Override defaults via env vars, e.g. BATCH_SIZE=24 MAX_EPOCHS=100 scripts/train_jetson.sh
+# FOREGROUND=1 runs in this process instead of tmux (for a systemd service, e.g.
+#   systemd-run --user --unit=medicineai-train -E FOREGROUND=1 -E NETWORK=resnet101 scripts/train_jetson.sh).
+# NETWORK selects the backbone (resnet50, resnet101, resnet152); non-default ones are named in the run dir.
 set -euo pipefail
 
 PROJECT=/home/deep/MedicineAI
@@ -14,18 +17,22 @@ MAX_EPOCHS=${MAX_EPOCHS:-150}
 NUM_WORKERS=${NUM_WORKERS:-2}
 VAL_EVERY=${VAL_EVERY:-2}
 SEED=${SEED:-0}
+NETWORK=${NETWORK:-resnet50}
 
 if [[ $# -ge 1 ]]; then
     RUN_DIR=$(realpath "$1")
     [[ -f "$RUN_DIR/last_checkpoint.pth" ]] || { echo "No last_checkpoint.pth in $RUN_DIR"; exit 1; }
     RUN_ARGS="--resume $RUN_DIR/last_checkpoint.pth"
+    # a resumed run keeps the backbone it was started with
+    NETWORK=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('appearance_network', 'resnet50'))" "$RUN_DIR/config.json")
 else
-    RUN_DIR=$PROJECT/classification_results/jetson_bs${BATCH_SIZE}_amp_$(date +%Y%m%d%H%M)
+    NET_TAG=$([[ $NETWORK == resnet50 ]] && echo "" || echo "${NETWORK}_")
+    RUN_DIR=$PROJECT/classification_results/jetson_${NET_TAG}bs${BATCH_SIZE}_amp_$(date +%Y%m%d%H%M)
     mkdir -p "$RUN_DIR"
     RUN_ARGS="--run_dir $RUN_DIR"
 fi
 
-if tmux has-session -t "$SESSION" 2>/dev/null; then
+if [[ ${FOREGROUND:-0} != 1 ]] && tmux has-session -t "$SESSION" 2>/dev/null; then
     echo "tmux session '$SESSION' already exists; attach with: tmux attach -t $SESSION"; exit 1
 fi
 
@@ -42,7 +49,7 @@ python code/ePillID-benchmark/src/train_nocv.py \\
   --data_root_dir $PROJECT/datasets/ePillID/ePillID_data \\
   --label_encoder folds/pilltypeid_nih_sidelbls0.01_metric_5folds/base/label_encoder.pickle \\
   --results_dir $PROJECT/classification_results \\
-  --batch_size $BATCH_SIZE --max_epochs $MAX_EPOCHS --amp 1 \\
+  --appearance_network $NETWORK --batch_size $BATCH_SIZE --max_epochs $MAX_EPOCHS --amp 1 \\
   --num_workers $NUM_WORKERS --val_every $VAL_EVERY --seed $SEED --supress_warnings \\
   $RUN_ARGS 2>&1 | tee -a $RUN_DIR/stdout.log
 echo "EXIT CODE: \${PIPESTATUS[0]} at \$(date)" | tee -a $RUN_DIR/stdout.log
@@ -50,7 +57,8 @@ kill \$TEGRA_PID 2>/dev/null || true
 exec bash
 EOS
 chmod +x "$LAUNCH"
-tmux new-session -d -s "$SESSION" "$LAUNCH"
 echo "Run dir: $RUN_DIR"
+if [[ ${FOREGROUND:-0} == 1 ]]; then exec "$LAUNCH" </dev/null; fi
+tmux new-session -d -s "$SESSION" "$LAUNCH"
 echo "Attach:  tmux attach -t $SESSION   (detach: Ctrl-b d)"
 echo "Resume:  scripts/train_jetson.sh $RUN_DIR"
