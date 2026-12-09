@@ -18,6 +18,8 @@ Usage:
     python scripts/evaluate_ensemble.py RUN_DIR [RUN_DIR ...] [--tta none|rot4|rot4flip] [--out results.json]
 """
 import argparse
+import gc
+import hashlib
 import json
 import os
 import sys
@@ -83,6 +85,35 @@ class EnsembleTTA:
         return self.n
 
 
+def batch_key(x):
+    return hashlib.sha1(x.detach().cpu().numpy().tobytes()).hexdigest()
+
+
+class CachedEmbeddings:
+    """Embeddings computed up front, so the networks can be freed before the metrics.
+
+    On the 8 GB Jetson, holding five networks while the evaluator builds its
+    precision-recall tables runs out of memory. Batches are looked up by content.
+    """
+
+    def __init__(self, ensemble, loaders, device):
+        self.n = ensemble.get_original_n_classes()
+        self.cache = {}
+        for loader in loaders:
+            for batch in loader:
+                x = batch["image"].to(device)
+                self.cache[batch_key(x)] = ensemble.get_embedding(x).cpu()
+
+    def eval(self):
+        return self
+
+    def get_embedding(self, x, **kwargs):
+        return self.cache[batch_key(x)].to(x.device)
+
+    def get_original_n_classes(self):
+        return self.n
+
+
 def run_network(run_dir):
     """Backbone the run was trained with (config.json), resnet50 for older runs."""
     cfg = Path(run_dir) / "config.json"
@@ -123,16 +154,22 @@ def main():
 
     eval_loader, _ = create_eval_dataloaders(test_df, label_encoder, torch_transform, "label", args.batch_size)
     ref_loader, _ = create_eval_dataloaders(ref_df, label_encoder, torch_transform, "label", args.batch_size)
-    evaluator = MetricEmbeddingEvaluator(EnsembleTTA(models, n_classes, args.tta), simul_sidepairs=True,
-                                         sidepairs_agg_method="post_mean", metric_evaluator_type="cosine")
     t0 = time.time()
+    n_models = len(models)
+    embedder = CachedEmbeddings(EnsembleTTA(models, n_classes, args.tta), [eval_loader, ref_loader], device)
+    print(f"embeddings cached: {len(embedder.cache)} batches, {time.time() - t0:.0f} s", flush=True)
+    del models
+    gc.collect()
+    torch.cuda.empty_cache()
+    evaluator = MetricEmbeddingEvaluator(embedder, simul_sidepairs=True,
+                                         sidepairs_agg_method="post_mean", metric_evaluator_type="cosine")
     metrics, _ = evaluator.eval_model(device, {"ref": ref_loader, "eval": eval_loader},
                                       do_pr_metrics=True, add_single_side_eval=True)
     plt.close("all")
     scalar = {k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))}
 
     keys = ["top1-acc", "top5-acc", "map", "f_top1-acc", "b_top1-acc"]
-    print(f"\nENSEMBLE x{len(models)} | TTA {args.tta} | {time.time() - t0:.0f} s")
+    print(f"\nENSEMBLE x{n_models} | TTA {args.tta} | {time.time() - t0:.0f} s")
     for k in keys:
         print(f"  {k:12s} {scalar[k]:.4f}")
     if args.out:
