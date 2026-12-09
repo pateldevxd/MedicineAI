@@ -83,6 +83,12 @@ class EnsembleTTA:
         return self.n
 
 
+def run_network(run_dir):
+    """Backbone the run was trained with (config.json), resnet50 for older runs."""
+    cfg = Path(run_dir) / "config.json"
+    return json.loads(cfg.read_text()).get("appearance_network", "resnet50") if cfg.exists() else "resnet50"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_dirs", nargs="+")
@@ -110,7 +116,7 @@ def main():
     models = []
     for rd in args.run_dirs:
         m = MultiheadModel(
-            EmbeddingModel(network="resnet50", pooling="GAvP", dropout_p=0.0, cont_dims=2048, pretrained=False),
+            EmbeddingModel(network=run_network(rd), pooling="GAvP", dropout_p=0.0, cont_dims=2048, pretrained=False),
             n_classes, train_with_side_labels=True)
         m.load_state_dict(torch.load(Path(rd) / args.checkpoint, map_location="cpu", weights_only=True), strict=True)
         models.append(m.to(device).eval())

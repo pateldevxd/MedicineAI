@@ -48,6 +48,12 @@ FOLDS = "folds/pilltypeid_nih_sidelbls0.01_metric_5folds/base"
 PREFIX = "pilltypeid_nih_sidelbls0.01_metric_5folds"
 
 
+def run_network(run_dir):
+    """Backbone the run was trained with (config.json), resnet50 for older runs."""
+    cfg = Path(run_dir) / "config.json"
+    return json.loads(cfg.read_text()).get("appearance_network", "resnet50") if cfg.exists() else "resnet50"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_dir")
@@ -84,7 +90,7 @@ def main():
         model = TRTMultiheadAdapter(TRTEmbedder(run_dir / args.engine), len(label_encoder.classes_))
     else:
         model = MultiheadModel(
-            EmbeddingModel(network="resnet50", pooling="GAvP", dropout_p=0.0, cont_dims=2048, pretrained=False),
+            EmbeddingModel(network=run_network(run_dir), pooling="GAvP", dropout_p=0.0, cont_dims=2048, pretrained=False),
             len(label_encoder.classes_), train_with_side_labels=True)
         state = torch.load(run_dir / args.checkpoint, map_location="cpu", weights_only=True)
         model.load_state_dict(state, strict=True)
