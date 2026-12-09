@@ -11,7 +11,9 @@ held-out test example). Endpoints:
                       detect=<bool, default true>
                       -> top-k pill types: drug name, NDC product code, score, best-matching reference image;
                       with detection, per photo the pill found (box, score) and the crop identified
-    GET  /example     identify a random front+back pair from the held-out test fold (for demos)
+    GET  /example     identify a random front+back pair from the held-out test fold (for demos);
+                      scene=true: the same pills pasted into everyday photos
+                      (datasets/pill_detection/e2e), through the detector
     GET  /image       a dataset image by its path; only images of the gallery and the test fold are served
 Interactive API docs at /docs.
 
@@ -50,6 +52,7 @@ DISCLAIMER = "Research demo, not a medical device. Do not use it to identify med
 DATA_ROOT = PROJECT / "datasets/ePillID/ePillID_data"
 TEST_CSV = DATA_ROOT / "folds/pilltypeid_nih_sidelbls0.01_metric_5folds/base/pilltypeid_nih_sidelbls0.01_metric_5folds_4.csv"
 PAGE = PROJECT / "scripts/web/index.html"
+SCENES = PROJECT / "datasets/pill_detection/e2e"      # scripts/make_detection_data.py
 
 
 def image_url(path):
@@ -79,6 +82,28 @@ def create_app(searcher: PillSearcher, detector: PillDetector | None = None) -> 
         fronts, backs = g[g["is_front"]]["image_path"].tolist(), g[~g["is_front"]]["image_path"].tolist()
         pairs += [(label, f, b) for f in fronts for b in backs]
     servable = set(searcher.gallery["image_path"]) | set(test["image_path"])
+
+    # scene pairs for /example?scene=true (only when the e2e set exists and the detector is on)
+    scene_pairs, scene_files = [], set()
+    if detector is not None and (SCENES / "labels.json").exists():
+        import json
+        labels = json.loads((SCENES / "labels.json").read_text())
+        label_of = {sc["file"]: sc["pilltype_id"] for sc in labels["scenes"]}
+        scene_pairs = [(label_of[a], a, b) for a, b in labels["pairs"]]
+        scene_files = set(label_of)
+
+    def detect_and_identify(photos, k, detect=True):
+        crops = []
+        if detector is not None and detect:
+            for i, photo in enumerate(photos):
+                crop, info = detector.crop(photo)
+                photos[i] = crop
+                crops.append({**info, "crop_url": data_url(crop)})
+        out = searcher.identify(photos, k=k)
+        if crops:
+            out["detection"] = crops
+            out["elapsed_ms"] = round(out["elapsed_ms"] + sum(c["detect_ms"] for c in crops), 1)
+        return out
 
     def with_urls(out):
         for r in out["results"]:
@@ -114,32 +139,38 @@ def create_app(searcher: PillSearcher, detector: PillDetector | None = None) -> 
         except (UnidentifiedImageError, OSError):
             raise HTTPException(400, "could not read the uploaded file as an image")
         with lock:
-            crops = []
-            if detector is not None and detect:
-                for i, photo in enumerate(photos):
-                    crop, info = detector.crop(photo)
-                    photos[i] = crop
-                    crops.append({**info, "crop_url": data_url(crop)})
-            out = searcher.identify(photos, k=k)
-        if crops:
-            out["detection"] = crops
-            out["elapsed_ms"] = round(out["elapsed_ms"] + sum(c["detect_ms"] for c in crops), 1)
+            out = detect_and_identify(photos, k, detect)
         return with_urls(out)
 
     @app.get("/example")
-    def example(k: int = 5):
+    def example(k: int = 5, scene: bool = False):
         if not 1 <= k <= 50:
             raise HTTPException(422, "k must be between 1 and 50")
-        label, f, b = random.choice(pairs)
-        with lock:
-            out = searcher.identify([image_root / f, image_root / b], k=k)
+        if scene:
+            if not scene_pairs:
+                raise HTTPException(404, "no scene photos (run scripts/make_detection_data.py) or detector off")
+            label, f, b = random.choice(scene_pairs)
+            with lock:
+                out = detect_and_identify([open_photo(SCENES / "images" / f), open_photo(SCENES / "images" / b)], k)
+            out["query_image_urls"] = ["/scene?file=" + quote(f), "/scene?file=" + quote(b)]
+        else:
+            label, f, b = random.choice(pairs)
+            with lock:
+                out = searcher.identify([image_root / f, image_root / b], k=k)
+            out["query_image_urls"] = [image_url(f), image_url(b)]
         ndc = searcher.ndc[label]
         drug = searcher.names.get(ndc, {})
-        out["query_image_urls"] = [image_url(f), image_url(b)]
         out["truth"] = {"pilltype_id": label, "ndc_product": ndc, "name": drug.get("name", ""),
                         "strength": drug.get("strength", ""), "labeler": drug.get("labeler", "")}
         out["truth_rank"] = next((r["rank"] for r in out["results"] if r["pilltype_id"] == label), None)
         return with_urls(out)
+
+    @app.get("/scene")
+    def scene_image(file: str):
+        if file not in scene_files:
+            raise HTTPException(404, "unknown scene")
+        return FileResponse(SCENES / "images" / file, media_type="image/jpeg",
+                            headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/image")
     def image(path: str):

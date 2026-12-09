@@ -93,6 +93,7 @@
     <div class="actions">
       <button class="primary" id="identify" disabled>Identify pill</button>
       <button class="secondary" id="example">Try a test example</button>
+      <button class="secondary" id="scene">Try a photo with background</button>
       <span id="status" role="status" aria-live="polite"></span>
     </div>
     <p class="hint" style="margin:12px 0 0">One pill per photo. The app finds the pill and crops it; a close-up still works best.</p>
@@ -224,11 +225,12 @@
     finally { $('identify').disabled = !files.front; }
   });
 
-  $('example').addEventListener('click', async () => {
-    setStatus('Running a held-out test example…');
-    $('example').disabled = true;
+  async function runExample(scene) {
+    const btn = $(scene ? 'scene' : 'example');
+    setStatus(scene ? 'Finding the pill in a test photo…' : 'Running a held-out test example…');
+    btn.disabled = true;
     try {
-      const out = await call('/example?k=5');
+      const out = await call('/example?k=5' + (scene ? '&scene=true' : ''));
       files.front = files.back = null;
       ['front', 'back'].forEach((s, i) => { $(s).value = ''; showPreview(s, out.query_image_urls[i]); });
       $('identify').disabled = true;
@@ -241,8 +243,10 @@
       truth.style.display = 'block';
       render(out, t.pilltype_id);
     } catch (err) { setStatus(err.message, true); }
-    finally { $('example').disabled = false; }
-  });
+    finally { btn.disabled = false; }
+  }
+  $('example').addEventListener('click', () => runExample(false));
+  $('scene').addEventListener('click', () => runExample(true));
 
   setupDrop('front');
   setupDrop('back');
