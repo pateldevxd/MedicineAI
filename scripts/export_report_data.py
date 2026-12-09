@@ -158,8 +158,10 @@ def main():
         m = res["metrics"]
         dirs = res.get("run_dirs", [str(path.parent)])
         n, tta, bb = len(dirs), res.get("tta", "none"), backbones(dirs)
+        vf = res.get("val_fold_excluded_from_gallery")
+        fold = f", validation fold {vf}" if n == 1 and vf is not None else ""
         rows.append({"models": n, "tta": tta, "backbones": bb,
-                     "label": f"{n} model{'s' if n > 1 else ''} ({bb}), {tta_names[tta]}",
+                     "label": f"{n} model{'s' if n > 1 else ''} ({bb}{fold}), {tta_names[tta]}",
                      "top1": round(m["top1-acc"], 4), "top5": round(m["top5-acc"], 4), "map": round(m["map"], 4),
                      "front_top1": round(m["f_top1-acc"], 4), "back_top1": round(m["b_top1-acc"], 4)})
         inputs.append(rel(path))
