@@ -8,6 +8,8 @@
 # FOREGROUND=1 runs in this process instead of tmux (for a systemd service, e.g.
 #   systemd-run --user --unit=medicineai-train -E FOREGROUND=1 -E NETWORK=resnet101 scripts/train_jetson.sh).
 # NETWORK selects the backbone (resnet50, resnet101, resnet152); non-default ones are named in the run dir.
+# RUN_NAME names a new run dir (classification_results/<RUN_NAME>); EXTRA_ARGS go to train_nocv.py as they are,
+# e.g. EXTRA_ARGS="--load_mod <run>/best_model.pth --init_lr 5e-5" to fine-tune.
 set -euo pipefail
 
 PROJECT=/home/deep/MedicineAI
@@ -20,6 +22,7 @@ NUM_WORKERS=${NUM_WORKERS:-0}
 VAL_EVERY=${VAL_EVERY:-2}
 SEED=${SEED:-0}
 NETWORK=${NETWORK:-resnet50}
+EXTRA_ARGS=${EXTRA_ARGS:-}
 
 if [[ $# -ge 1 ]]; then
     # relative paths are taken from the project, since a systemd service starts in $HOME
@@ -32,7 +35,7 @@ if [[ $# -ge 1 ]]; then
     [[ -n $MAX_EPOCHS_ENV ]] || MAX_EPOCHS=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('max_epochs', 150))" "$RUN_DIR/config.json")
 else
     NET_TAG=$([[ $NETWORK == resnet50 ]] && echo "" || echo "${NETWORK}_")
-    RUN_DIR=$PROJECT/classification_results/jetson_${NET_TAG}bs${BATCH_SIZE}_amp_$(date +%Y%m%d%H%M)
+    RUN_DIR=$PROJECT/classification_results/${RUN_NAME:-jetson_${NET_TAG}bs${BATCH_SIZE}_amp_$(date +%Y%m%d%H%M)}
     mkdir -p "$RUN_DIR"
     RUN_ARGS="--run_dir $RUN_DIR"
 fi
@@ -57,7 +60,7 @@ python code/ePillID-benchmark/src/train_nocv.py \\
   --results_dir $PROJECT/classification_results \\
   --appearance_network $NETWORK --batch_size $BATCH_SIZE --max_epochs $MAX_EPOCHS --amp 1 \\
   --num_workers $NUM_WORKERS --val_every $VAL_EVERY --seed $SEED --supress_warnings \\
-  $RUN_ARGS 2>&1 | tee -a $RUN_DIR/stdout.log
+  $RUN_ARGS $EXTRA_ARGS 2>&1 | tee -a $RUN_DIR/stdout.log
 CODE=\${PIPESTATUS[0]}
 echo "EXIT CODE: \$CODE at \$(date)" | tee -a $RUN_DIR/stdout.log
 kill \$TEGRA_PID 2>/dev/null || true
