@@ -62,7 +62,8 @@ def collate(batch):
 
 
 def build_model(pretrained=True):
-    model = fasterrcnn_mobilenet_v3_large_fpn(weights="DEFAULT" if pretrained else None)
+    model = fasterrcnn_mobilenet_v3_large_fpn(weights="DEFAULT" if pretrained else None,
+                                              weights_backbone="DEFAULT" if pretrained else None)
     model.roi_heads.box_predictor = FastRCNNPredictor(model.roi_heads.box_predictor.cls_score.in_features, 2)
     return model
 
