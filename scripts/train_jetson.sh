@@ -8,7 +8,7 @@
 # FOREGROUND=1 runs in this process instead of tmux (for a systemd service, e.g.
 #   systemd-run --user --unit=medicineai-train -E FOREGROUND=1 -E NETWORK=resnet101 scripts/train_jetson.sh).
 # NETWORK selects the backbone (resnet50, resnet101, resnet152); non-default ones are named in the run dir.
-# RUN_NAME names a new run dir (classification_results/<RUN_NAME>); EXTRA_ARGS go to train_nocv.py as they are,
+# RUN_NAME names a new run dir (classification_results/<RUN_NAME>), resumed if it has a checkpoint; EXTRA_ARGS go to train_nocv.py as they are,
 # e.g. EXTRA_ARGS="--load_mod <run>/best_model.pth --init_lr 5e-5" to fine-tune.
 set -euo pipefail
 
@@ -23,6 +23,11 @@ VAL_EVERY=${VAL_EVERY:-2}
 SEED=${SEED:-0}
 NETWORK=${NETWORK:-resnet50}
 EXTRA_ARGS=${EXTRA_ARGS:-}
+
+# a named run that already has a checkpoint resumes (so a restarted service continues)
+if [[ $# -eq 0 && -n ${RUN_NAME:-} && -f $PROJECT/classification_results/${RUN_NAME}/last_checkpoint.pth ]]; then
+    set -- "$PROJECT/classification_results/$RUN_NAME"
+fi
 
 if [[ $# -ge 1 ]]; then
     # relative paths are taken from the project, since a systemd service starts in $HOME
