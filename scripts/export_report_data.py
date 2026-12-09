@@ -140,16 +140,30 @@ def main():
     # ensembles and test-time augmentation (scripts/evaluate_ensemble.py), single model first
     tta_names = {"none": "no TTA", "rot4": "4 rotations", "rot4flip": "4 rotations + mirror"}
     rows, inputs = [], []
-    single = run / "holdout_fold4_metrics.json"
-    for path in [single] + sorted(results.glob("ensemble*.json")):
+    def backbone(run_dir):
+        cfg = Path(run_dir) / "config.json"
+        name = json.loads(cfg.read_text()).get("appearance_network", "resnet50") if cfg.exists() else "resnet50"
+        return name.replace("resnet", "ResNet")
+
+    def backbones(run_dirs):
+        names = [backbone(PROJECT / d if not Path(d).is_absolute() else d) for d in run_dirs]
+        return " + ".join(f"{names.count(b)}× {b}" if names.count(b) > 1 else b for b in dict.fromkeys(names))
+
+    # single models (held-out test of each extra backbone) and ensembles
+    singles = [run / "holdout_fold4_metrics.json"] + sorted(
+        p for p in results.glob("*/holdout_fold4_metrics.json")
+        if p.parent != run and backbone(p.parent) != "ResNet50")
+    for path in singles + sorted(results.glob("ensemble*.json")):
         res = json.loads(path.read_text())
         m = res["metrics"]
-        n, tta = len(res.get("run_dirs", [run])), res.get("tta", "none")
-        rows.append({"models": n, "tta": tta, "label": f"{n} model{'s' if n > 1 else ''}, {tta_names[tta]}",
+        dirs = res.get("run_dirs", [str(path.parent)])
+        n, tta, bb = len(dirs), res.get("tta", "none"), backbones(dirs)
+        rows.append({"models": n, "tta": tta, "backbones": bb,
+                     "label": f"{n} model{'s' if n > 1 else ''} ({bb}), {tta_names[tta]}",
                      "top1": round(m["top1-acc"], 4), "top5": round(m["top5-acc"], 4), "map": round(m["map"], 4),
                      "front_top1": round(m["f_top1-acc"], 4), "back_top1": round(m["b_top1-acc"], 4)})
         inputs.append(rel(path))
-    rows.sort(key=lambda r: (r["models"], list(tta_names).index(r["tta"])))
+    rows.sort(key=lambda r: (r["models"], r["backbones"], list(tta_names).index(r["tta"])))
     write(out, "ensemble_tta", rows, inputs)
 
     # end-to-end search latency (measured here)
