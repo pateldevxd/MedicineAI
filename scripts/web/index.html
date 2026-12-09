@@ -59,6 +59,12 @@
   .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
   .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px;
            background: var(--ok-bg); color: var(--ok); margin-left: 6px; vertical-align: 2px; }
+  .found { display: none; margin: 20px 0 0; gap: 14px; flex-wrap: wrap; }
+  .found figure { margin: 0; display: flex; gap: 10px; align-items: center; background: var(--panel);
+                  border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px 8px 8px; }
+  .found img { width: 72px; height: 72px; object-fit: contain; border-radius: 6px; background: #000; }
+  .found figcaption { font-size: 13px; color: var(--muted); }
+  .found figcaption strong { color: var(--fg); font-weight: 600; }
   footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
   footer strong { color: var(--fg); }
   @media (max-width: 520px) { .card { grid-template-columns: 24px 64px 1fr; } .card img { width: 64px; height: 64px; } }
@@ -89,15 +95,17 @@
       <button class="secondary" id="example">Try a test example</button>
       <span id="status" role="status" aria-live="polite"></span>
     </div>
-    <p class="hint" style="margin:12px 0 0">Works best with one pill, centered, filling most of the photo.</p>
+    <p class="hint" style="margin:12px 0 0">One pill per photo. The app finds the pill and crops it; a close-up still works best.</p>
   </section>
 
+  <div class="found" id="found" aria-label="What the model identified"></div>
   <div class="truth" id="truth" role="status"></div>
   <ol class="results" id="results" aria-label="Matching pill types"></ol>
 
   <footer>
     <strong>Research demo, not a medical device.</strong> Never use it to decide what medication to take; confirm any pill with a pharmacist.
-    Drug names come from the FDA National Drug Code directory. Model: ResNet50 metric learning on the ePillID benchmark (89.3% top-1 on held-out test pairs).
+    Drug names come from the FDA National Drug Code directory. Model: an ensemble of two ResNet101 metric-learning networks on the ePillID benchmark (94.3% top-1 on held-out front + back test pairs); a pill detector crops photos first.
+    On pills pasted into everyday scenes the detect-and-crop pipeline reaches 68%, so close-ups are still much more reliable.
   </footer>
 </main>
 <script>
@@ -145,7 +153,28 @@
     return e;
   }
 
+  function renderFound(detection) {
+    const box = $('found');
+    box.replaceChildren();
+    (detection || []).forEach((d, i) => {
+      const fig = el('figure');
+      const img = el('img');
+      img.src = d.crop_url; img.alt = (i ? 'Back' : 'Front') + ' photo as identified';
+      const cap = el('figcaption');
+      cap.appendChild(el('strong', '', i ? 'Back' : 'Front'));
+      cap.appendChild(document.createElement('br'));
+      cap.appendChild(document.createTextNode(
+        d.used === 'detected pill' ? 'pill found (' + Math.round(d.score * 100) + '%), cropped'
+        : d.found ? 'close-up, used as it is'
+        : 'no pill found, whole photo used'));
+      fig.append(img, cap);
+      box.appendChild(fig);
+    });
+    box.style.display = detection && detection.length ? 'flex' : 'none';
+  }
+
   function render(out, truthId) {
+    renderFound(out.detection);
     const list = $('results');
     list.replaceChildren();
     out.results.forEach((r) => {
