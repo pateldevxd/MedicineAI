@@ -92,6 +92,23 @@ The four cross-validation models, and two ResNet101 models trained with the same
 
 Ensembling and rotation each help, and the gains add up. Mirror images add nothing over rotations and double the cost. The deeper ResNet101 alone gains 4 points over a ResNet50 and carries most of the final ensemble. The second ResNet101 scores only 89.9% alone, the same as a ResNet50, so a single run's held-out score varies by several points with its validation fold; it still adds half a point to the ensemble because its mistakes differ. The ensemble is a benchmark result: it runs 24 forward passes per photo, so the web app serves the single ResNet101 as a TensorRT engine (5.2 ms per photo, 93.3% top-1).
 
+### Comparison with the ePillID paper
+
+The ePillID paper (Usuyama et al., *ePillID Dataset: A Low-Shot Fine-Grained Benchmark for Pill Identification*, CVPR Workshops 2020) reports multi-head metric learning, the method used here, with two-sided queries. Its MAP@1 is the top-1 accuracy above, MAP is mAP and GAP is micro-AP. Paper figures are the mean ± standard deviation of the holdout metrics of 4-fold cross-validation: four models, each chosen on a different validation fold, tested on the held-out fold. The ResNet50 row of this work follows the same protocol; the ResNet101 rows are single runs.
+
+| Model | Top-1 (MAP@1) | mAP (MAP) | micro-AP (GAP) |
+|---|---|---|---|
+| Paper: ResNet50 | 89.06 ± 1.05 | 94.02 | 78.27 |
+| Paper: ResNet101 | 90.65 ± 0.60 | 94.99 | 79.83 |
+| Paper: best, ResNet152 + compact bilinear pooling | 92.01 ± 0.67 | 95.76 | 81.20 |
+| This work: ResNet50, 4 cross-validation models | 89.66 ± 0.33 | 94.42 | 77.10 |
+| This work: ResNet101, validation fold 3 (served) | 93.29 | 96.49 | 84.14 |
+| This work: ResNet101, validation fold 0 | 89.94 | 94.39 | 79.79 |
+| This work: 2 ResNet101 + 4 rotations | 94.25 | 96.95 | 84.85 |
+| **This work: 4 ResNet50 + 2 ResNet101 + 4 rotations** | **94.73** | **97.15** | 82.97 |
+
+The ResNet50 reproduces the paper's ResNet50. The two ResNet101 runs average 91.6% top-1, a little above the paper's ResNet101, and the better one, which the web app serves, scores above the paper's best mean (92.01%). The ensembles go further, but the paper reports no ensembles or test-time augmentation, so they are not a like-for-like comparison. A single run is not a mean: the two ResNet101 runs here differ by 3.4 points, far more than the paper's ± 0.60, so more ResNet101 runs are needed for a firm comparison.
+
 ### On-device inference (TensorRT)
 
 The embedding network (the only part needed at query time) is exported to ONNX and compiled into a TensorRT fp16 engine on the Jetson. Speed is measured on the Jetson Orin NX at 40 W, as model time on preprocessed 224×224 images:
