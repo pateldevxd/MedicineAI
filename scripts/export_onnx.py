@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the trained embedding network (ResNet50 + GAvP + embedding MLP) to ONNX.
+"""Export the trained embedding network (ResNet backbone + GAvP + embedding MLP) to ONNX.
 
 Only the embedding branch is exported: retrieval compares 2048-d embeddings against
 the reference gallery, so the classification/ArcFace heads (training-only) are dropped.
@@ -7,7 +7,8 @@ The batch dimension is dynamic so one engine serves single queries and gallery b
 
 Usage:
     python scripts/export_onnx.py classification_results/<run_dir> [--checkpoint best_model.pth]
-Writes <run_dir>/export/embedding_resnet50.onnx (+ a small JSON with export metadata).
+Writes <run_dir>/export/embedding_<backbone>.onnx (+ a small JSON with export metadata);
+the backbone (resnet50, resnet101, ...) is read from the run's config.json.
 """
 import argparse
 import json
@@ -27,6 +28,17 @@ FOLDS = "folds/pilltypeid_nih_sidelbls0.01_metric_5folds/base"
 IMG_SIZE = 224
 
 
+def run_network(run_dir):
+    """Backbone the run was trained with (config.json), resnet50 for older runs."""
+    cfg = Path(run_dir) / "config.json"
+    return json.loads(cfg.read_text()).get("appearance_network", "resnet50") if cfg.exists() else "resnet50"
+
+
+def default_engine(run_dir, precision="fp16"):
+    """Engine path inside run_dir, as written by scripts/build_trt_engine.sh."""
+    return f"export/embedding_{run_network(run_dir)}_{precision}.engine"
+
+
 def load_embedding_model(run_dir, checkpoint, data_root):
     # LabelEncoder pickle was created with scikit-learn 0.19
     import sklearn.preprocessing._label as _label
@@ -34,7 +46,7 @@ def load_embedding_model(run_dir, checkpoint, data_root):
     with open(Path(data_root) / FOLDS / "label_encoder.pickle", "rb") as f:
         n_classes = len(pickle.load(f).classes_)
     model = MultiheadModel(
-        EmbeddingModel(network="resnet50", pooling="GAvP", dropout_p=0.0, cont_dims=2048, pretrained=False),
+        EmbeddingModel(network=run_network(run_dir), pooling="GAvP", dropout_p=0.0, cont_dims=2048, pretrained=False),
         n_classes, train_with_side_labels=True)
     state = torch.load(Path(run_dir) / checkpoint, map_location="cpu", weights_only=True)
     model.load_state_dict(state, strict=True)
@@ -51,7 +63,7 @@ def main():
 
     out_dir = Path(args.run_dir) / "export"
     out_dir.mkdir(exist_ok=True)
-    onnx_path = out_dir / "embedding_resnet50.onnx"
+    onnx_path = out_dir / f"embedding_{run_network(args.run_dir)}.onnx"
 
     emb_model = load_embedding_model(args.run_dir, args.checkpoint, args.data_root).embedding_model
     dummy = torch.randn(2, 3, IMG_SIZE, IMG_SIZE)
@@ -64,6 +76,7 @@ def main():
 
     meta = {
         "source_checkpoint": str(Path(args.run_dir) / args.checkpoint),
+        "network": run_network(args.run_dir),
         "onnx": onnx_path.name,
         "opset": args.opset,
         "input": {"name": "image", "shape": ["batch", 3, IMG_SIZE, IMG_SIZE], "dtype": "float32",

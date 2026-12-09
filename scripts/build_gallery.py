@@ -22,6 +22,7 @@ import pandas as pd  # noqa: E402
 import torch  # noqa: E402
 from torch.utils.data import DataLoader, Dataset  # noqa: E402
 
+from export_onnx import default_engine  # noqa: E402
 from pill_search import load_image, make_embedder, l2_normalize  # noqa: E402
 
 FOLDS = "folds/pilltypeid_nih_sidelbls0.01_metric_5folds/base"
@@ -43,7 +44,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_dir")
     ap.add_argument("--data_root", default=str(PROJECT / "datasets/ePillID/ePillID_data"))
-    ap.add_argument("--engine", default="export/embedding_resnet50_fp16.engine")
+    ap.add_argument("--engine", help="engine inside run_dir (default: export/embedding_<backbone>_fp16.engine)")
     ap.add_argument("--pytorch", action="store_true", help="embed with the PyTorch checkpoint instead")
     ap.add_argument("--batch_size", type=int, default=32)
     args = ap.parse_args()
@@ -54,6 +55,7 @@ def main():
     paths = [str(root / "classification_data" / p) for p in ref["image_path"]]
     print(f"{len(ref)} reference images of {ref['pilltype_id'].nunique()} pill types")
 
+    args.engine = args.engine or default_engine(args.run_dir)
     embed = make_embedder(args.run_dir, engine=args.engine, use_pytorch=args.pytorch)
     loader = DataLoader(Images(paths), batch_size=args.batch_size, num_workers=2)
     t0 = time.time()

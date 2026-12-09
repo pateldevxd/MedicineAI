@@ -51,13 +51,14 @@ def load_image(path_or_file):
     return preprocess(Image.open(path_or_file).convert("RGB"))
 
 
-def make_embedder(run_dir, engine="export/embedding_resnet50_fp16.engine", use_pytorch=False,
+def make_embedder(run_dir, engine=None, use_pytorch=False,
                   checkpoint="best_model.pth"):
     """Return a callable: normalized image batch (N,3,224,224) -> embeddings (N,2048) on GPU."""
     run_dir = Path(run_dir)
     if not use_pytorch:
         from trt_embedder import TRTEmbedder
-        return TRTEmbedder(run_dir / engine)
+        from export_onnx import default_engine
+        return TRTEmbedder(run_dir / (engine or default_engine(run_dir)))
     from export_onnx import load_embedding_model
     model = load_embedding_model(run_dir, checkpoint, PROJECT / "datasets/ePillID/ePillID_data")
     model = model.embedding_model.cuda().eval()
@@ -74,7 +75,7 @@ def l2_normalize(emb):
 
 
 class PillSearcher:
-    def __init__(self, run_dir, use_pytorch=False, engine="export/embedding_resnet50_fp16.engine"):
+    def __init__(self, run_dir, use_pytorch=False, engine=None):
         gallery_dir = Path(run_dir) / "gallery"
         self.index = faiss.read_index(str(gallery_dir / "index.faiss"))
         self.gallery = pd.read_csv(gallery_dir / "gallery.csv")

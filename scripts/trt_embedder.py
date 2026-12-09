@@ -6,7 +6,7 @@ JetPack in the system site-packages; they are appended to sys.path (after the
 venv's own packages) only if not importable already.
 
     from trt_embedder import TRTEmbedder
-    embedder = TRTEmbedder("classification_results/<run>/export/embedding_resnet50_fp16.engine")
+    embedder = TRTEmbedder("classification_results/<run>/export/embedding_<backbone>_fp16.engine")
     emb = embedder(images)          # images: float tensor (N, 3, 224, 224), normalized; any N
 """
 import sys

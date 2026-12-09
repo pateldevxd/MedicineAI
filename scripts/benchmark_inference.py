@@ -8,7 +8,7 @@ PyTorch fp32 on real test-fold images (cosine similarity).
 
 Usage:
     python scripts/benchmark_inference.py classification_results/<run_dir> \
-        [--engine export/embedding_resnet50_fp16.engine]
+        [--engine export/embedding_<backbone>_fp16.engine]
 Writes <run_dir>/export/inference_benchmark.json.
 """
 import argparse
@@ -28,7 +28,7 @@ import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from export_onnx import load_embedding_model, FOLDS  # noqa: E402
+from export_onnx import default_engine, load_embedding_model, FOLDS  # noqa: E402
 from multihead_trainer import torch_transform  # noqa: E402
 from trt_embedder import TRTEmbedder  # noqa: E402
 
@@ -52,7 +52,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_dir")
     ap.add_argument("--checkpoint", default="best_model.pth")
-    ap.add_argument("--engine", default="export/embedding_resnet50_fp16.engine")
+    ap.add_argument("--engine", help="engine inside run_dir (default: export/embedding_<backbone>_fp16.engine)")
     ap.add_argument("--data_root", default=str(PROJECT / "datasets/ePillID/ePillID_data"))
     ap.add_argument("--n_images", type=int, default=128, help="test-fold images for the embedding check")
     args = ap.parse_args()
@@ -60,6 +60,7 @@ def main():
     device = torch.device("cuda:0")
 
     model = load_embedding_model(run_dir, args.checkpoint, root).embedding_model.to(device).eval()
+    args.engine = args.engine or default_engine(run_dir)
     trt_embedder = TRTEmbedder(run_dir / args.engine)
 
     @torch.no_grad()
