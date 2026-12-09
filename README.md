@@ -146,10 +146,10 @@ The fine-tuned model embeds all 9,804 reference images (4,902 pill types) into a
 
 | Served model (TensorRT fp16) | Held-out top-1 | One photo | Front + back photos |
 |---|---|---|---|
-| ResNet101 | 93.3% | 36 ms | 54 ms |
-| **2 ResNet101 + 4 rotations** | **94.25%** | **71 ms** | **101 ms** |
+| ResNet101 | 93.3% | 37 ms | 54 ms |
+| **2 ResNet101 + 4 rotations** | **94.25%** | **65 ms** | **105 ms** |
 
-Median end-to-end time on the Jetson, 30 runs: read the photos, embed, search all 9,804 references, rank 4,902 pill types.
+Median end-to-end time on the Jetson, 30 runs, with the web app running (`scripts/export_served_report_data.py`, varies by about ±5 ms between runs): read the photos, embed, search all 9,804 references, rank 4,902 pill types.
 
 From the command line:
 
