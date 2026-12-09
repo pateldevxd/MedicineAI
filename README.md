@@ -2,7 +2,7 @@
 
 MedicineAI identifies prescription pills from photos. It takes a consumer photo of a pill, front and/or back, and retrieves the matching pill type from a reference gallery of **4,902 pill types**. It uses deep metric learning (a ResNet50 embedding network trained with combined classification and metric losses) and similarity search. All training, evaluation and retrieval run **on an 8 GB NVIDIA Jetson Orin NX edge device**, with no cloud GPU.
 
-> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Across four cross-validation models it scores **89.7% ± 0.3%**. A ResNet101 model reaches **93.3%** on its own, and an ensemble of the four ResNet50 models plus the ResNet101 with rotation test-time augmentation reaches **94.25% top-1** (mAP 0.969). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API serve the ResNet101 (5.2 ms per photo in TensorRT, 93.3% top-1) and identify a pill from a front and back photo in about **50 ms** end to end, with drug names from the FDA NDC directory.
+> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Across four cross-validation models it scores **89.7% ± 0.3%**. A ResNet101 model reaches **93.3%** on its own, and an ensemble of the four ResNet50 models plus two ResNet101 models with rotation test-time augmentation reaches **94.7% top-1** (mAP 0.972). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API serve the ResNet101 (5.2 ms per photo in TensorRT, 93.3% top-1) and identify a pill from a front and back photo in about **50 ms** end to end, with drug names from the FDA NDC directory.
 
 ---
 
@@ -73,21 +73,24 @@ The spread is small, so the 89.3% of the main run is a typical result, not a luc
 
 ### Ensembles and test-time augmentation
 
-The four cross-validation models, and a ResNet101 trained with the same recipe (validation fold 3), can be combined with no retraining (`scripts/evaluate_ensemble.py`). Each image's embedding is averaged over four rotations (pills have no fixed orientation in a photo), and models are combined by concatenating their normalized embeddings, which averages their cosine similarities. Held-out fold 4:
+The four cross-validation models, and two ResNet101 models trained with the same recipe (validation folds 3 and 0), can be combined with no retraining (`scripts/evaluate_ensemble.py`). Each image's embedding is averaged over four rotations (pills have no fixed orientation in a photo), and models are combined by concatenating their normalized embeddings, which averages their cosine similarities. Held-out fold 4:
 
 | Models | Test-time augmentation | Top-1 | Top-5 | mAP |
 |---|---|---|---|---|
 | 1 ResNet50 | none | 89.3% | 99.8% | 0.942 |
 | 1 ResNet50 | 4 rotations | 90.6% | 99.8% | 0.949 |
-| 1 ResNet101 | none | 93.3% | 99.8% | 0.965 |
+| 1 ResNet101 (validation fold 3) | none | 93.3% | 99.8% | 0.965 |
+| 1 ResNet101 (validation fold 0) | none | 89.9% | 99.4% | 0.944 |
 | 2 ResNet50 | none | 90.9% | 99.8% | 0.952 |
 | 2 ResNet50 | 4 rotations | 92.5% | 99.8% | 0.960 |
 | 4 ResNet50 | none | 93.0% | 99.8% | 0.962 |
 | 4 ResNet50 | 4 rotations | 93.9% | 99.8% | 0.967 |
 | 4 ResNet50 | 4 rotations + mirror | 93.9% | 99.8% | 0.967 |
-| **4 ResNet50 + ResNet101** | **4 rotations** | **94.25%** | **99.8%** | **0.969** |
+| 2 ResNet101 | 4 rotations | 94.25% | 99.8% | 0.969 |
+| 4 ResNet50 + ResNet101 | 4 rotations | 94.25% | 99.8% | 0.969 |
+| **4 ResNet50 + 2 ResNet101** | **4 rotations** | **94.7%** | **99.8%** | **0.972** |
 
-Ensembling and rotation each help, and the gains add up. Mirror images add nothing over rotations and double the cost. The deeper ResNet101 alone gains 4 points over a ResNet50 and carries most of the final ensemble. The ensemble is a benchmark result: it runs 20 forward passes per photo, so the web app serves the single ResNet101 as a TensorRT engine (5.2 ms per photo, 93.3% top-1).
+Ensembling and rotation each help, and the gains add up. Mirror images add nothing over rotations and double the cost. The deeper ResNet101 alone gains 4 points over a ResNet50 and carries most of the final ensemble. The second ResNet101 scores only 89.9% alone, the same as a ResNet50, so a single run's held-out score varies by several points with its validation fold; it still adds half a point to the ensemble because its mistakes differ. The ensemble is a benchmark result: it runs 24 forward passes per photo, so the web app serves the single ResNet101 as a TensorRT engine (5.2 ms per photo, 93.3% top-1).
 
 ### On-device inference (TensorRT)
 
@@ -235,6 +238,7 @@ python scripts/serve_api.py --run_dir $RUN                  # REST API on 127.0.
 scripts/run_cv.sh                                           # cross-validation folds 0-2 (resumable)
 python scripts/evaluate_ensemble.py $RUN classification_results/cv_val{0,1,2}_bs32_amp --tta rot4
 NETWORK=resnet101 scripts/train_jetson.sh                   # ResNet101 run (validation fold 3)
+NETWORK=resnet101 VAL_FOLDS=0 scripts/run_cv.sh             # ResNet101 on validation fold 0
 ```
 
 ## Roadmap
@@ -248,7 +252,8 @@ NETWORK=resnet101 scripts/train_jetson.sh                   # ResNet101 run (val
 - [x] Web app: photo upload, top-5 matches with names and reference images
 - [ ] Integrate NIH/NLM C3PI images (133k-image manifest; NDC-based label mapping and de-duplication)
 - [x] Cross-validation (4 models, fold 4 held out): 89.7% ± 0.3% top-1; 4-model ensemble + rotation TTA: 93.9%
-- [x] ResNet101 backbone: 93.3% alone; 5-model ensemble + rotation TTA: **94.25%** (goal: 94%+)
+- [x] ResNet101 backbone: 93.3% alone; 5-model ensemble + rotation TTA: 94.25% (goal: 94%+)
+- [x] Second ResNet101 (validation fold 0): 6-model ensemble + rotation TTA: **94.7%**
 
 ## Acknowledgements and data
 
