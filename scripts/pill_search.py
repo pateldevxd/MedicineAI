@@ -50,8 +50,11 @@ preprocess = T.Compose([
 ])
 
 
-def load_image(path_or_file):
-    return preprocess(Image.open(path_or_file).convert("RGB"))
+def load_image(image):
+    """A path, file object or PIL image -> normalized tensor; EXIF rotation applied."""
+    from PIL import ImageOps
+    img = image if isinstance(image, Image.Image) else Image.open(image)
+    return preprocess(ImageOps.exif_transpose(img).convert("RGB"))
 
 
 ENSEMBLE_FILE = "ensemble.json"
@@ -156,7 +159,7 @@ class PillSearcher:
         return scores, best_row
 
     def identify(self, images, k=5):
-        """images: list of 1 or 2 photos (paths or file objects) of the same pill.
+        """images: list of 1 or 2 photos (paths, file objects or PIL images) of the same pill.
         Returns the top-k pill types with scores and their best-matching reference image."""
         if not 1 <= len(images) <= 2:
             raise ValueError("give one photo, or two (front and back) of the same pill")
