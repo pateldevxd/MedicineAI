@@ -42,6 +42,7 @@ import torchvision.transforms.functional as TF  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from evaluate_search import topk_acc  # noqa: E402
+from pill_detector import box_crop, pad_square  # noqa: E402
 from pill_search import PillSearcher, preprocess, l2_normalize  # noqa: E402
 
 E2E = PROJECT / "datasets/pill_detection/e2e"
@@ -58,21 +59,6 @@ def square_crop(img, box, margin=1.0):
     ax0, ay0, ax1, ay1 = max(sx, 0), max(sy, 0), min(sx + side, W), min(sy + side, H)
     out[ay0 - sy:ay1 - sy, ax0 - sx:ax1 - sx] = img[ay0:ay1, ax0:ax1]
     return out
-
-
-def pad_square(crop):
-    h, w = crop.shape[:2]
-    side = max(h, w)
-    out = np.zeros((side, side, 3), np.uint8)
-    y, x = (side - h) // 2, (side - w) // 2
-    out[y:y + h, x:x + w] = crop
-    return out
-
-
-def box_crop(img, box):
-    x0, y0, x1, y1 = [int(round(v)) for v in box]
-    H, W = img.shape[:2]
-    return img[max(y0, 0):min(y1, H), max(x0, 0):min(x1, W)]
 
 
 def grabcut_crop(img, box, margin=0.15):
