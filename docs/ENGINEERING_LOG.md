@@ -182,3 +182,17 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 | 4 ResNet50 + ResNet101 | rot4 | **94.25%** | 99.84% | **0.969** | 82.9% / 82.3% | 1126 s |
 
 - **Goal of 94–96% top-1**: reached at the low end (94.25%, `classification_results/ensemble5_rot4.json`). The single ResNet101 does most of the work. Likely next gains: a second ResNet101 on another validation fold, rotation TTA for the ResNet101 alone, or a ResNet101 TensorRT engine for the web app (one model, 93.3%, instead of 89.3%).
+
+## 2026-12-09: ResNet101 in the web app
+
+- **Backbone-aware export**: `export_onnx.py`, `build_trt_engine.sh`, `build_gallery.py`, `benchmark_inference.py` and `pill_search.py` read the backbone from the run's `config.json`. Exported files are named `embedding_<backbone>.onnx` and `embedding_<backbone>_fp16.engine`, and the ResNet50 file names are unchanged (`1f2efa8`).
+- **ResNet101 TensorRT fp16**: the ONNX model is 190 MB, and the engine is 92 MB, built in 387 s. On held-out fold 4 the engine gives 93.29% top-1 and 99.84% top-5, the same as PyTorch. micro-AP is 0.841 against 0.841, and front only / back only are 78.4% / 78.1%. Embedding cosine against PyTorch fp32 is at least 0.99997.
+
+| ResNet101 backend | Latency, 1 photo | Throughput, batch 32 |
+|---|---|---|
+| PyTorch fp32 | 30.1 ms | 114 img/s |
+| PyTorch AMP fp16 | 37.5 ms | 179 img/s |
+| TensorRT fp16 | **5.2 ms** (5.8×) | **634 img/s** |
+
+- **Gallery and search**: the FAISS gallery of 9,804 ResNet101 embeddings was built in 19.7 s. `evaluate_search.py` reproduces 93.29% two-sided top-1 through the deployed search code, in 4.3 s for the test fold.
+- **Web app**: `medicineai-web` (a transient systemd user service) now serves `jetson_resnet101_bs32_amp_202612070137`. Five random `/example` pairs were all ranked #1 in 49–57 ms end to end. The trade-off is 1.8 ms more model time per photo for 4 points more top-1 than the ResNet50.
