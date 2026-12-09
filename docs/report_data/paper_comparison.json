@@ -1,0 +1,80 @@
+{
+  "rows": [
+    {
+      "model": "Paper: ResNet50",
+      "source": "paper",
+      "top1": 0.8906,
+      "top1_sd": 0.0105,
+      "map": 0.9402,
+      "micro_ap": 0.7827
+    },
+    {
+      "model": "Paper: ResNet101",
+      "source": "paper",
+      "top1": 0.9065,
+      "top1_sd": 0.006,
+      "map": 0.9499,
+      "micro_ap": 0.7983
+    },
+    {
+      "model": "Paper: ResNet152 + compact bilinear pooling (best)",
+      "source": "paper",
+      "top1": 0.9201,
+      "top1_sd": 0.0067,
+      "map": 0.9576,
+      "micro_ap": 0.812
+    },
+    {
+      "model": "This work: ResNet50, 4 cross-validation models",
+      "source": "this work",
+      "top1": 0.8966,
+      "top1_sd": 0.0033,
+      "map": 0.9442,
+      "micro_ap": 0.771
+    },
+    {
+      "model": "This work: ResNet101, validation fold 3",
+      "source": "this work",
+      "top1": 0.9329,
+      "top1_sd": null,
+      "map": 0.9649,
+      "micro_ap": 0.8414
+    },
+    {
+      "model": "This work: ResNet101, validation fold 0",
+      "source": "this work",
+      "top1": 0.8994,
+      "top1_sd": null,
+      "map": 0.9439,
+      "micro_ap": 0.7979
+    },
+    {
+      "model": "This work: 2 ResNet101 + 4 rotations",
+      "source": "this work",
+      "top1": 0.9425,
+      "top1_sd": null,
+      "map": 0.9695,
+      "micro_ap": 0.8485
+    },
+    {
+      "model": "This work: 4 ResNet50 + 2 ResNet101 + 4 rotations",
+      "source": "this work",
+      "top1": 0.9473,
+      "top1_sd": null,
+      "map": 0.9715,
+      "micro_ap": 0.8297
+    }
+  ],
+  "meta": [
+    {
+      "label": "Script",
+      "value": "#!/usr/bin/env python3\n\"\"\"Report data for the served models and the comparison with the ePillID paper.\n\nWrites docs/report_data/served_models.json (held-out accuracy of each servable model through\nthe deployed search code, and its median end-to-end search time on this device) and\ndocs/report_data/paper_comparison.json (the paper's multi-head metric learning results next\nto this project's held-out results).\n\nUsage:\n    python scripts/export_served_report_data.py [--skip-timing]\n\"\"\"\nimport argparse\nimport json\nimport statistics\nimport sys\nimport time\nfrom pathlib import Path\n\nPROJECT = Path(__file__).resolve().parents[1]\nsys.path.insert(0, str(PROJECT / \"scripts\"))\nRESULTS = PROJECT / \"classification_results\"\nOUT = PROJECT / \"docs/report_data\"\nSCRIPT_TEXT = Path(__file__).read_text()\n\nSERVED = [  # (label, directory)\n    (\"ResNet101\", \"jetson_resnet101_bs32_amp_202612070137\"),\n    (\"2 ResNet101 + 4 rotations\", \"ensemble_resnet101x2_rot4\"),\n]\nQUERY = [\"fcn_mix_weight/dc_224/1882.jpg\", \"fcn_mix_weight/dc_224/4149.jpg\"]   # a held-out front/back pair\n\n# Usuyama et al., \"ePillID Dataset: A Low-Shot Fine-Grained Benchmark for Pill Identification\",\n# CVPR Workshops 2020, Table 3, multi-head metric learning, both-sides input: mean and sd of the\n# holdout metrics of 4-fold cross-validation, in percent.\nPAPER = [\n    (\"Paper: ResNet50\", 89.06, 1.05, 94.02, 78.27),\n    (\"Paper: ResNet101\", 90.65, 0.60, 94.99, 79.83),\n    (\"Paper: ResNet152 + compact bilinear pooling (best)\", 92.01, 0.67, 95.76, 81.20),\n]\nOURS = [  # (label, result file, metrics key)\n    (\"This work: ResNet101, validation fold 3\", \"jetson_resnet101_bs32_amp_202612070137/holdout_fold4_metrics.json\"),\n    (\"This work: ResNet101, validation fold 0\", \"cv_val0_resnet101_bs32_amp/holdout_fold4_metrics.json\"),\n    (\"This work: 2 ResNet101 + 4 rotations\", \"ensemble2r101_rot4.json\"),\n    (\"This work: 4 ResNet50 + 2 ResNet101 + 4 rotations\", \"ensemble6_rot4.json\"),\n]\n\n\ndef write(name, rows, inputs):\n    meta = [{\"label\": \"Script\", \"value\": SCRIPT_TEXT, \"type\": \"code\", \"lang\": \"python\"},\n            {\"label\": \"Input\", \"value\": \", \".join(inputs)}]\n    (OUT / f\"{name}.json\").write_text(json.dumps({\"rows\": rows, \"meta\": meta}, indent=2))\n    print(f\"{name}: {len(rows)} rows\")\n\n\ndef median_ms(searcher, photos, runs=30, warmup=5):\n    for _ in range(warmup):\n        searcher.identify(photos)\n    times = []\n    for _ in range(runs):\n        t0 = time.perf_counter()\n        searcher.identify(photos)\n        times.append((time.perf_counter() - t0) * 1000)\n    return round(statistics.median(times), 1)\n\n\ndef main():\n    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)\n    ap.add_argument(\"--data_root\", default=str(PROJECT / \"datasets/ePillID/ePillID_data\"))\n    ap.add_argument(\"--skip-timing\", action=\"store_true\")\n    args = ap.parse_args()\n    photos = [Path(args.data_root) / \"classification_data\" / p for p in QUERY]\n\n    rows, inputs = [], []\n    for label, d in SERVED:\n        ev = json.loads((RESULTS / d / \"gallery/search_eval_fold4.json\").read_text())\n        row = {\"model\": label, \"top1\": round(ev[\"two_sided_top1\"], 4), \"top5\": round(ev[\"two_sided_top5\"], 4)}\n        if not args.skip_timing:\n            from pill_search import PillSearcher\n            s = PillSearcher(RESULTS / d)\n            row[\"one_photo_ms\"] = median_ms(s, photos[:1])\n            row[\"two_photos_ms\"] = median_ms(s, photos)\n            del s\n        rows.append(row)\n        inputs.append(f\"classification_results/{d}/gallery/search_eval_fold4.json\")\n    write(\"served_models\", rows, inputs + [f\"timing: median of 30 PillSearcher.identify calls on {QUERY}\"])\n\n    rows = [{\"model\": m, \"source\": \"paper\", \"top1\": round(t / 100, 4), \"top1_sd\": round(sd / 100, 4),\n             \"map\": round(mp / 100, 4), \"micro_ap\": round(g / 100, 4)}\n            for m, t, sd, mp, g in PAPER]\n    cv = json.loads((OUT / \"cross_validation.json\").read_text())[\"rows\"][-1]\n    rows.append({\"model\": \"This work: ResNet50, 4 cross-validation models\", \"source\": \"this work\",\n                 \"top1\": cv[\"top1\"], \"top1_sd\": cv[\"top1_std\"], \"map\": cv[\"map\"], \"micro_ap\": cv[\"micro_ap\"]})\n    for label, f in OURS:\n        m = json.loads((RESULTS / f).read_text())[\"metrics\"]\n        rows.append({\"model\": label, \"source\": \"this work\", \"top1\": round(m[\"top1-acc\"], 4), \"top1_sd\": None,\n                     \"map\": round(m[\"map\"], 4), \"micro_ap\": round(m[\"micro-ap\"], 4)})\n    write(\"paper_comparison\", rows, [\"Usuyama et al., CVPR Workshops 2020, Table 3 (multi-head metric learning, both sides)\",\n                                     \"docs/report_data/cross_validation.json\"] + [f\"classification_results/{f}\" for _, f in OURS])\n\n\nif __name__ == \"__main__\":\n    main()\n",
+      "type": "code",
+      "lang": "python"
+    },
+    {
+      "label": "Input",
+      "value": "Usuyama et al., CVPR Workshops 2020, Table 3 (multi-head metric learning, both sides), docs/report_data/cross_validation.json, classification_results/jetson_resnet101_bs32_amp_202612070137/holdout_fold4_metrics.json, classification_results/cv_val0_resnet101_bs32_amp/holdout_fold4_metrics.json, classification_results/ensemble2r101_rot4.json, classification_results/ensemble6_rot4.json"
+    }
+  ]
+}
