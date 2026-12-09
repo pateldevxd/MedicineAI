@@ -2,7 +2,7 @@
 
 MedicineAI identifies prescription pills from photos. It takes a consumer photo of a pill, front and/or back, and retrieves the matching pill type from a reference gallery of **4,902 pill types**. It uses deep metric learning (a ResNet50 embedding network trained with combined classification and metric losses) and similarity search. All training, evaluation and retrieval run **on an 8 GB NVIDIA Jetson Orin NX edge device**, with no cloud GPU.
 
-> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Across four cross-validation models it scores **89.7% ± 0.3%**, A ResNet101 model reaches **93.3%** on its own, and an ensemble of the four ResNet50 models plus the ResNet101 with rotation test-time augmentation reaches **94.25% top-1** (mAP 0.969). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API identify a pill from a front and back photo in about **50 ms** end to end, with drug names from the FDA NDC directory.
+> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Across four cross-validation models it scores **89.7% ± 0.3%**. A ResNet101 model reaches **93.3%** on its own, and an ensemble of the four ResNet50 models plus the ResNet101 with rotation test-time augmentation reaches **94.25% top-1** (mAP 0.969). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API serve the ResNet101 (5.2 ms per photo in TensorRT, 93.3% top-1) and identify a pill from a front and back photo in about **50 ms** end to end, with drug names from the FDA NDC directory.
 
 ---
 
@@ -87,7 +87,7 @@ The four cross-validation models, and a ResNet101 trained with the same recipe (
 | 4 ResNet50 | 4 rotations + mirror | 93.9% | 99.8% | 0.967 |
 | **4 ResNet50 + ResNet101** | **4 rotations** | **94.25%** | **99.8%** | **0.969** |
 
-Ensembling and rotation each help, and the gains add up. Mirror images add nothing over rotations and double the cost. The deeper ResNet101 alone gains 4 points over a ResNet50 and carries most of the final ensemble. The ensemble is a benchmark result: it runs 20 forward passes per photo, so the web app keeps the single TensorRT model (3.4 ms per photo).
+Ensembling and rotation each help, and the gains add up. Mirror images add nothing over rotations and double the cost. The deeper ResNet101 alone gains 4 points over a ResNet50 and carries most of the final ensemble. The ensemble is a benchmark result: it runs 20 forward passes per photo, so the web app serves the single ResNet101 as a TensorRT engine (5.2 ms per photo, 93.3% top-1).
 
 ### On-device inference (TensorRT)
 
@@ -98,15 +98,18 @@ The embedding network (the only part needed at query time) is exported to ONNX a
 | PyTorch fp32 | 15.7 ms | 176 img/s | 89.3% / 99.8% |
 | PyTorch AMP (fp16 autocast) | 19.3 ms | 281 img/s | n/a |
 | **TensorRT fp16** | **3.4 ms** (4.7× faster) | **1,050 img/s** (6×) | **89.3% / 99.8%** |
+| ResNet101 PyTorch fp32 | 30.1 ms | 114 img/s | 93.3% / 99.8% |
+| ResNet101 PyTorch AMP | 37.5 ms | 179 img/s | n/a |
+| **ResNet101 TensorRT fp16** | **5.2 ms** (5.8× faster) | **634 img/s** (5.6×) | **93.3% / 99.8%** |
 
-The TensorRT embeddings agree with PyTorch fp32 to a cosine similarity of at least 0.99996 on real test photos, and the engine scores the same on the held-out fold when run through the benchmark's own evaluator. The engine is 56 MB, against 115 MB for the fp32 ONNX model.
+The TensorRT embeddings agree with PyTorch fp32 to a cosine similarity of at least 0.99996 on real test photos, and the engine scores the same on the held-out fold when run through the benchmark's own evaluator. The engine is 56 MB, against 115 MB for the fp32 ONNX model. Rows without a backbone are the ResNet50. The ResNet101 engine (92 MB) also matches PyTorch exactly on the held-out fold (minimum cosine 0.99997), costs 1.8 ms more per photo, and is the model the web app serves.
 
 ## Try it: identify a pill
 
 ![Web app: a held-out test pair identified as Ramipril (Teva), ranked first, with the matching reference image](docs/images/web_demo.png)
 
 ```bash
-RUN=classification_results/<run_dir>
+RUN=classification_results/<run_dir>                       # e.g. the ResNet101 run, the one served
 python scripts/serve_api.py --run_dir $RUN                  # open http://127.0.0.1:8000
 ```
 
@@ -221,9 +224,9 @@ scripts/train_jetson.sh classification_results/<run_dir>   # resume after an int
 
 RUN=classification_results/<run_dir>
 python scripts/evaluate_holdout.py $RUN                     # final test on held-out fold 4
-python scripts/export_onnx.py $RUN                          # -> $RUN/export/embedding_resnet50.onnx
+python scripts/export_onnx.py $RUN                          # -> $RUN/export/embedding_<backbone>.onnx
 scripts/build_trt_engine.sh $RUN fp16                       # -> TensorRT engine (about 6 min on Orin NX)
-python scripts/evaluate_holdout.py $RUN --engine export/embedding_resnet50_fp16.engine
+python scripts/evaluate_holdout.py $RUN --engine export/embedding_<backbone>_fp16.engine
 python scripts/benchmark_inference.py $RUN                  # speed: PyTorch vs TensorRT
 python scripts/build_gallery.py $RUN                        # FAISS gallery from fine-tuned embeddings
 python scripts/evaluate_search.py $RUN                      # search tool reproduces the held-out accuracy
