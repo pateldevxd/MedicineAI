@@ -167,3 +167,18 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 - **Findings**: the four models agree closely (std 0.33 points), so the main run's 89.3% is typical. Ensembling and rotation TTA are complementary, and together they add 4.6 points of top-1. Mirroring adds nothing over rotations and doubles the cost. Top-5 is unchanged at 99.84% (one of 626 pairs misses the top 5). The remaining errors are rank-2 to rank-5 confusions between similar-looking pill types.
 - **Deployment**: the 4-model rot4 ensemble needs 16 forward passes per photo, so it is a benchmark result. The web app keeps the single TensorRT model. A 4-model TensorRT ensemble with rotation would cost about 55 ms per photo at batch 1 by the measured 3.4 ms per pass, which is still usable if accuracy matters more than speed.
 - **Goal of 94–96% top-1**: 93.9% falls just short. Next options are training at a higher input resolution (imprints are small at 224×224) or a stronger backbone, then ensembling those models.
+
+## 2026-12-07 – 2026-12-09: ResNet101 backbone and a 94% ensemble
+
+- **Why ResNet101**: every ePillID image is 224×224 on disk, so training at a higher resolution would only upsample. A deeper backbone was the remaining lever. The run used the main recipe unchanged (batch 32, AMP, at most 120 epochs, validation fold 3) with `NETWORK=resnet101 scripts/train_jetson.sh` as a systemd user service: `classification_results/jetson_resnet101_bs32_amp_202612070137`.
+- **Memory**: ResNet101 peaks at about 3.9 GB of GPU memory, and on the Jetson that memory is shared with the CPU. Early attempts were OOM-killed, and validation leaked memory each epoch. Fixes: the benchmark's validation no longer leaks (`dacead3`), AP metrics work with the PR plot off (`290bc68`), and the launcher defaults to no loader workers and two glibc arenas (`388dc17`). The run was resumed from `last_checkpoint.pth` about ten times without losing an epoch. It finished at 12:30 on 2026-12-07 with an early stop at epoch 112. The best checkpoint (by validation micro-AP) is epoch 95, with 90.8% validation top-1.
+- **Held-out fold 4** (`evaluate_holdout.py`, which now reads each run's backbone from its `config.json`): **93.29% top-1**, 99.84% top-5, mAP 0.965, micro-AP 0.841, front only / back only 78.8% / 78.3%. That is 4 points above the ResNet50 (89.30%), and above any 2-model ResNet50 ensemble.
+- **5-model ensemble** (main + `cv_val{0,1,2}` + ResNet101, rot4 TTA): the first attempt was OOM-killed (exit 137) after all embeddings were done, while the evaluator built its precision-recall tables with five networks still loaded. `evaluate_ensemble.py` now computes the embeddings first, keyed by batch content, and frees the networks before scoring. Rerunning the 2-model no-TTA case reproduces `ensemble2_none.json` exactly.
+
+| Models | TTA | Top-1 | Top-5 | mAP | Front only / back only top-1 | Time on Jetson |
+|---|---|---|---|---|---|---|
+| 1 ResNet101 | none | 93.29% | 99.84% | 0.965 | 78.8% / 78.3% | 144 s |
+| 4 ResNet50 | rot4 | 93.93% | 99.84% | 0.967 | 81.8% / 80.8% | 682 s |
+| 4 ResNet50 + ResNet101 | rot4 | **94.25%** | 99.84% | **0.969** | 82.9% / 82.3% | 1126 s |
+
+- **Goal of 94–96% top-1**: reached at the low end (94.25%, `classification_results/ensemble5_rot4.json`). The single ResNet101 does most of the work. Likely next gains: a second ResNet101 on another validation fold, rotation TTA for the ResNet101 alone, or a ResNet101 TensorRT engine for the web app (one model, 93.3%, instead of 89.3%).
