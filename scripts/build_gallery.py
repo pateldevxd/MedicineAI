@@ -4,7 +4,8 @@ model and store the L2-normalized embeddings in a FAISS inner-product index (cos
 
 Usage:
     python scripts/build_gallery.py classification_results/<run_dir> [--pytorch]
-Writes <run_dir>/gallery/{index.faiss, gallery.csv, meta.json}.
+Writes <run_dir>/gallery/{index.faiss, gallery.csv, meta.json}. <run_dir> can also be an
+ensemble directory (see pill_search.load_ensemble).
 Rows of gallery.csv line up with the index: row i is vector i.
 """
 import argparse
@@ -23,7 +24,7 @@ import torch  # noqa: E402
 from torch.utils.data import DataLoader, Dataset  # noqa: E402
 
 from export_onnx import default_engine  # noqa: E402
-from pill_search import load_image, make_embedder, l2_normalize  # noqa: E402
+from pill_search import load_ensemble, load_image, make_embedder, l2_normalize  # noqa: E402
 
 FOLDS = "folds/pilltypeid_nih_sidelbls0.01_metric_5folds/base"
 PREFIX = "pilltypeid_nih_sidelbls0.01_metric_5folds"
@@ -55,7 +56,9 @@ def main():
     paths = [str(root / "classification_data" / p) for p in ref["image_path"]]
     print(f"{len(ref)} reference images of {ref['pilltype_id'].nunique()} pill types")
 
-    args.engine = args.engine or default_engine(args.run_dir)
+    spec = load_ensemble(args.run_dir)
+    if spec is None:
+        args.engine = args.engine or default_engine(args.run_dir)
     embed = make_embedder(args.run_dir, engine=args.engine, use_pytorch=args.pytorch)
     loader = DataLoader(Images(paths), batch_size=args.batch_size, num_workers=2)
     t0 = time.time()
@@ -72,7 +75,9 @@ def main():
     ref[["pilltype_id", "label_code_id", "prod_code_id", "is_front", "image_path"]].to_csv(
         out / "gallery.csv", index=False)
     meta = {
-        "backend": "pytorch" if args.pytorch else f"tensorrt ({args.engine})",
+        "backend": ("pytorch" if args.pytorch else "tensorrt") + (
+            f" ensemble of {len(spec['run_dirs'])}, tta {spec.get('tta', 'none')}" if spec else
+            ("" if args.pytorch else f" ({args.engine})")),
         "n_vectors": int(index.ntotal), "dim": int(emb.shape[1]),
         "n_pill_types": int(ref["pilltype_id"].nunique()),
         "index": "faiss.IndexFlatIP over L2-normalized embeddings (cosine), exact search",

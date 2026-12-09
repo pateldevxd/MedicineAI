@@ -13,6 +13,9 @@ scripts/build_ndc_names.py).
 Usage:
     python scripts/pill_search.py front.jpg [back.jpg] --run_dir classification_results/<run_dir> [-k 5]
 
+--run_dir can also be an ensemble directory (ensemble.json listing run directories and
+test-time augmentation, plus its own gallery), e.g. classification_results/ensemble_resnet101x2_rot4.
+
 Photos should show a single pill, roughly centered and filling most of the frame, like
 the ePillID consumer images (which are segmented 224x224 crops).
 """
@@ -51,10 +54,55 @@ def load_image(path_or_file):
     return preprocess(Image.open(path_or_file).convert("RGB"))
 
 
+ENSEMBLE_FILE = "ensemble.json"
+
+
+def load_ensemble(run_dir):
+    """An ensemble directory holds ensemble.json: {"run_dirs": [...], "tta": "none"|"rot4"}
+    (run_dirs relative to the project) and its own gallery/. None for a single run."""
+    f = Path(run_dir) / ENSEMBLE_FILE
+    return json.loads(f.read_text()) if f.exists() else None
+
+
+def tta_views(x, tta):
+    """Same views as scripts/evaluate_ensemble.py: rot4 = 0/90/180/270 degree rotations."""
+    if tta == "none":
+        return [x]
+    if tta == "rot4":
+        return [torch.rot90(x, k, dims=(2, 3)) for k in range(4)]
+    raise ValueError(f"unsupported tta {tta!r}")
+
+
+def make_ensemble_embedder(spec, use_pytorch=False):
+    """Embed like evaluate_ensemble.EnsembleTTA: per model, the normalized mean of its
+    normalized embeddings over the TTA views; models concatenated and scaled by
+    1/sqrt(n), so the cosine of two ensemble embeddings is the mean of the models' cosines."""
+    import torch.nn.functional as F
+    members = [make_embedder(PROJECT / d, use_pytorch=use_pytorch) for d in spec["run_dirs"]]
+    tta = spec.get("tta", "none")
+
+    @torch.no_grad()
+    def embed(x):
+        x = x.cuda()
+        views = tta_views(x, tta)
+        n = len(x)
+        parts = []
+        for m in members:
+            e = F.normalize(m(torch.cat(views)).float(), dim=1)          # (views*n, d)
+            e = e.view(len(views), n, -1).mean(0)
+            parts.append(F.normalize(e, dim=1))
+        return torch.cat(parts, dim=1) / len(parts) ** 0.5
+    return embed
+
+
 def make_embedder(run_dir, engine=None, use_pytorch=False,
                   checkpoint="best_model.pth"):
-    """Return a callable: normalized image batch (N,3,224,224) -> embeddings (N,2048) on GPU."""
+    """Return a callable: normalized image batch (N,3,224,224) -> embeddings (N,d) on GPU.
+    For an ensemble directory (see load_ensemble), the concatenated ensemble embedding."""
     run_dir = Path(run_dir)
+    spec = load_ensemble(run_dir)
+    if spec is not None:
+        return make_ensemble_embedder(spec, use_pytorch=use_pytorch)
     if not use_pytorch:
         from trt_embedder import TRTEmbedder
         from export_onnx import default_engine
