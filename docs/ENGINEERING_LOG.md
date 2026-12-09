@@ -196,3 +196,18 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 
 - **Gallery and search**: the FAISS gallery of 9,804 ResNet101 embeddings was built in 19.7 s. `evaluate_search.py` reproduces 93.29% two-sided top-1 through the deployed search code, in 4.3 s for the test fold.
 - **Web app**: `medicineai-web` (a transient systemd user service) now serves `jetson_resnet101_bs32_amp_202612070137`. Five random `/example` pairs were all ranked #1 in 49–57 ms end to end. The trade-off is 1.8 ms more model time per photo for 4 points more top-1 than the ResNet50.
+
+## 2026-12-09: A second ResNet101 and a 94.7% ensemble
+
+- **Training**: `scripts/run_cv.sh` now takes `NETWORK` (`f9ef303`). `NETWORK=resnet101 VAL_FOLDS=0 MAX_EPOCHS=120 MAX_ATTEMPTS=10 scripts/run_cv.sh` ran as the systemd user service `medicineai-cv-r101`, with the web app stopped to free memory: `classification_results/cv_val0_resnet101_bs32_amp`. It ran from 03:15 to 12:05 in one attempt with no crash (about 4.75 min per epoch, GPU peak 3.9 GB). The best checkpoint is epoch 93, with 93.5% top-1 and micro-AP 0.813 on validation fold 0, close to the first ResNet101's 0.811.
+- **Held-out fold 4**: **89.94% top-1**, 99.36% top-5, mAP 0.944, micro-AP 0.798, front only / back only 75.9% / 74.8%. That is 3.4 points below the first ResNet101 (93.29%), and the same as the ResNet50 cross-validation runs. Validation scores were alike, so a single run's held-out top-1 varies by several points with its validation fold. The 93.3% single-model figure is the better of two ResNet101 runs, not a mean.
+- **Ensembles** (`evaluate_ensemble.py`, rot4 TTA, embeddings cached before scoring):
+
+| Models | TTA | Top-1 | Top-5 | mAP | micro-AP | Front only / back only top-1 | Embedding time on Jetson |
+|---|---|---|---|---|---|---|---|
+| 2 ResNet101 | rot4 | 94.25% | 99.84% | 0.969 | 0.849 | 83.1% / 81.5% | 605 s |
+| 4 ResNet50 + ResNet101 | rot4 | 94.25% | 99.84% | 0.969 | 0.826 | 82.9% / 82.3% | 989 s |
+| 4 ResNet50 + 2 ResNet101 | rot4 | **94.73%** | 99.84% | **0.972** | 0.830 | 83.1% / 82.7% | 1244 s |
+
+- **Result**: 94.73% top-1 (`classification_results/ensemble6_rot4.json`), 0.5 points above the 5-model ensemble and inside the 94–96% goal. The weaker ResNet101 still helps because its errors differ. Two ResNet101s with rotations match the 5-model ensemble at 8 forward passes per photo instead of 20.
+- **Web app**: restarted on the first ResNet101 (`jetson_resnet101_bs32_amp_202612070137`, 93.3%), which stays the better single model.
