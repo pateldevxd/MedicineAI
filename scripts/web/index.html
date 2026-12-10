@@ -105,8 +105,8 @@
 
   <footer>
     <strong>Research demo, not a medical device.</strong> Never use it to decide what medication to take; confirm any pill with a pharmacist.
-    Drug names come from the FDA National Drug Code directory. Model: an ensemble of two ResNet101 metric-learning networks on the ePillID benchmark (94.3% top-1 on held-out front + back test pairs); a pill detector crops photos first.
-    On pills pasted into everyday scenes the detect-and-crop pipeline reaches 68%, so close-ups are still much more reliable.
+    Drug names come from the FDA National Drug Code directory. Model: a ResNet101 metric-learning network on the ePillID benchmark, fine-tuned on detector crops of pills in everyday scenes; a pill detector crops photos first.
+    Top-1 on held-out front + back test pairs: 92&ndash;94% for close-ups, 77.5% for pills in everyday scenes (top-5 94%).
   </footer>
 </main>
 <script>
