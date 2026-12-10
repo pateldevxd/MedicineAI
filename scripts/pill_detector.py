@@ -24,7 +24,10 @@ import torchvision.transforms.functional as TF  # noqa: E402
 from PIL import Image, ImageOps  # noqa: E402
 
 DEFAULT_CHECKPOINT = PROJECT / "classification_results/detector/best_model.pth"
-MIN_SCORE = 0.5          # below this, no pill was found: the whole photo is used
+# below this, no pill was found and the whole photo is used. Low on purpose: with the scene
+# fine-tuned R101, 0.05 gives 77.5% two-sided top-1 on the e2e scenes (0.5: 67.4%, as 28% of the
+# photos fell back to the whole photo) for 92.3% on the dataset's close-ups (0.5: 93.3%)
+MIN_SCORE = 0.05
 FULL_FRAME = 0.6         # box side / photo shorter side at or above which the photo is a close-up
 MAX_SIDE = 1024          # phone photos are downscaled for detection; the crop uses full resolution
 
