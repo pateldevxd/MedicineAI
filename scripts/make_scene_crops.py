@@ -6,19 +6,20 @@ builds its e2e set (rotation, lighting, shadow, camera blur/noise, JPEG), then t
 pill detector and crop policy (scripts/pill_detector.py) cut it out again. The crop, resized
 to 224x224 like the dataset's images, becomes an extra consumer image of the same pill.
 
-  train  consumer photos of the training folds, on the training backgrounds (first 4000)
-  val    consumer photos of validation fold 3, on the held-out backgrounds, so the best epoch
-         is chosen on close-ups and scene crops together
+Crops are made once for every consumer photo outside test fold 4, on the training backgrounds
+(the first 4000; the e2e test scenes use the others), and then split per validation fold k:
+  training    crops of every photo not in fold k
+  validation  fold k plus one crop per photo of fold k (its other crops are not used at all)
+so each of the cross-validation runs can be fine-tuned without validation photos in training.
 Test fold 4 is not touched (its scenes are the e2e set of evaluate_pipeline.py).
 
-Scenes where the detector finds no pill (the app would then use the whole photo) are skipped.
+Scenes where the app would not crop a pill (none found, or taken as a close-up) are skipped.
 
-Writes crops to <data>/classification_data/scene_crops/ and, in datasets/scene_crops_folds/,
-all.csv (the original list plus every crop) and val.csv (fold 3 plus its crops), for
-train_nocv.py --all_imgs_csv / --val_imgs_csv.
+Writes crops to <data>/classification_data/scene_crops/sc_*.jpg and, per validation fold k,
+datasets/scene_crops_folds/val<k>/{all,val}.csv for train_nocv.py --all_imgs_csv / --val_imgs_csv.
 
 Usage:
-    python scripts/make_scene_crops.py [--per_image 2] [--seed 1]
+    python scripts/make_scene_crops.py [--per_image 4] [--seed 2] [--val_folds 0,1,2,3]
 """
 import argparse
 import io
@@ -40,7 +41,7 @@ from pill_detector import PillDetector  # noqa: E402
 
 CROP_DIR = "scene_crops"
 OUT_CSV = PROJECT / "datasets/scene_crops_folds"
-VAL_FOLD, TEST_FOLD = 3, 4
+TEST_FOLD = 4
 
 
 def scene(path, bgs, rng):
@@ -65,12 +66,12 @@ def make(rows, bgs, per_image, detector, rng, tag):
     for i, (_, row) in enumerate(rows.iterrows()):
         for j in range(per_image):
             crop, info = detector.crop(scene(IMAGES / row["image_path"], bgs, rng))
-            if not info["found"]:
+            if info["used"] != "detected pill":         # no pill, or the whole scene taken as a close-up
                 skipped += 1
                 continue
             name = f"{CROP_DIR}/{tag}_{Path(row['image_path']).stem}_{j}.jpg"
             crop.resize((224, 224), Image.BICUBIC).save(IMAGES / name, quality=95)
-            new.append({**row.to_dict(), "image_path": name})
+            new.append({**row.to_dict(), "image_path": name, "source_path": row["image_path"]})
         if (i + 1) % 200 == 0:
             print(f"  {tag}: {i + 1}/{len(rows)} photos, {len(new)} crops, {skipped} skipped, "
                   f"{time.time() - t0:.0f} s", flush=True)
@@ -80,31 +81,34 @@ def make(rows, bgs, per_image, detector, rng, tag):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--per_image", type=int, default=2)
-    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--per_image", type=int, default=4)
+    ap.add_argument("--seed", type=int, default=2)
+    ap.add_argument("--val_folds", default="0,1,2,3", help="validation folds to write CSVs for")
     args = ap.parse_args()
     rng = np.random.default_rng(args.seed)
 
     all_df = pd.read_csv(FOLDS / f"{PREFIX}_all.csv")
-    val_df = pd.read_csv(FOLDS / f"{PREFIX}_{VAL_FOLD}.csv")
     test_df = pd.read_csv(FOLDS / f"{PREFIX}_{TEST_FOLD}.csv")
-    held = set(val_df["image_path"]) | set(test_df["image_path"])
-    train_cons = all_df[~all_df["image_path"].isin(held) & ~all_df["is_ref"]]
-    val_cons = val_df[~val_df["is_ref"]]
+    cons = all_df[~all_df["image_path"].isin(set(test_df["image_path"])) & ~all_df["is_ref"]]
 
-    bgs = sorted(BACKGROUNDS.glob("*.jpg"))
-    train_bgs, test_bgs = bgs[:N_TRAIN_BG], bgs[N_TRAIN_BG:]
+    bgs = sorted(BACKGROUNDS.glob("*.jpg"))[:N_TRAIN_BG]
     detector = PillDetector()
-    print(f"{len(train_cons)} training / {len(val_cons)} validation consumer photos, "
-          f"{args.per_image} scenes each", flush=True)
+    print(f"{len(cons)} consumer photos outside test fold {TEST_FOLD}, {args.per_image} scenes each", flush=True)
+    crops = make(cons, bgs, args.per_image, detector, rng, "sc")
+    crops["source"] = crops.pop("source_path")
 
-    train_new = make(train_cons, train_bgs, args.per_image, detector, rng, "train")
-    val_new = make(val_cons, test_bgs, args.per_image, detector, rng, "val")
-
-    OUT_CSV.mkdir(parents=True, exist_ok=True)
-    pd.concat([all_df, train_new, val_new], ignore_index=True).to_csv(OUT_CSV / "all.csv", index=False)
-    pd.concat([val_df, val_new], ignore_index=True).to_csv(OUT_CSV / "val.csv", index=False)
-    print(f"written: {OUT_CSV}/all.csv, val.csv")
+    for k in [int(f) for f in args.val_folds.split(",")]:
+        val_df = pd.read_csv(FOLDS / f"{PREFIX}_{k}.csv")
+        in_val = crops["source"].isin(set(val_df["image_path"]))
+        # validation: the fold plus one crop per photo; the fold's other crops are left out entirely,
+        # so no scene of a validation photo reaches training
+        val_crops = crops[in_val].drop_duplicates("source")
+        out = OUT_CSV / f"val{k}"
+        out.mkdir(parents=True, exist_ok=True)
+        keep = pd.concat([crops[~in_val], val_crops]).drop(columns="source")
+        pd.concat([all_df, keep], ignore_index=True).to_csv(out / "all.csv", index=False)
+        pd.concat([val_df, val_crops.drop(columns="source")], ignore_index=True).to_csv(out / "val.csv", index=False)
+        print(f"val fold {k}: {int((~in_val).sum())} training crops, {len(val_crops)} validation crops -> {out}", flush=True)
 
 
 if __name__ == "__main__":
