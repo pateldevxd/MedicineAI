@@ -220,3 +220,25 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 - **Latency**, median of 30 end-to-end `identify` calls on the Jetson: 65–76 ms for one photo and 101–106 ms for a front + back pair over three runs, against 37 ms and 54 ms for the single ResNet101 (`scripts/export_served_report_data.py` writes the last run to `docs/report_data/served_models.json`). The two networks take about 35–60 ms, for 8 views each (2 photos × 4 rotations). The exact FAISS search over 4,096-dimensional vectors takes about 30 ms, twice the single model's.
 - **Web app**: `medicineai-web` now runs with `--run_dir classification_results/ensemble_resnet101x2_rot4`. `/health` reports `tensorrt ensemble of 2, tta rot4`. Six random `/example` pairs were all ranked #1, in 114–157 ms (289 ms for the first, cold).
 - **Paper comparison** (`a784bb4`): in the README. Usuyama et al. (CVPR Workshops 2020) report mean ± sd over 4 cross-validation models tested on the held-out fold. Their ResNet50 gets 89.06 ± 1.05 against our 89.66 ± 0.33. Their ResNet101 gets 90.65 ± 0.60, and our two ResNet101 runs average 91.6. Their best is ResNet152 CBP at 92.01 ± 0.67, which our better ResNet101 (93.29) and the ensembles (94.25, 94.73) exceed. The paper has no ensembles or TTA.
+
+## 2026-12-09 – 2026-12-12: Pill detection, scene fine-tuning and a scene ensemble in the web app
+
+- **Detector** (`scripts/train_detector.py`, `classification_results/detector`): Faster R-CNN MobileNetV3-FPN trained for 12 epochs on synthetic scenes (NIH pills on COCO backgrounds). Validation on held-out backgrounds: AP50 0.997, recall 99.6%, precision 99.5%; about 49 ms per photo in PyTorch.
+- **End-to-end test** (`scripts/evaluate_pipeline.py`): each fold-4 consumer photo pasted, rotated and lit, onto an unseen background; 630 scenes, 626 front/back pairs. Most consumer crops keep the table around the pill, so the pasted "sticker" is not the pill itself. The detector's top box is on the sticker in 85% of scenes. With the 2× ResNet101 ensemble, the best crop (box padded to a square with black, `det_pad`) gave 67.7% two-sided top-1; the whole scene 0.6%, the true sticker 59.6%, GrabCut 24%.
+- **Web app with detector** (`scripts/pill_detector.py`): the top box is padded with black; a close-up (box ≥ 0.6 of the shorter side) or no box (score < 0.05) uses the whole photo. A threshold of 0.5 sent 28% of the scenes to the whole photo, so it was lowered to 0.05.
+- **First scene fine-tune** (`r101_scene_ft`): `scripts/make_scene_crops.py` made detector crops of training-fold scenes; the first ResNet101 was fine-tuned on them plus the original images (lr 5e-5, batch 24, 30 epochs). Close-ups 93.77% (was 93.29%), scenes 77.6% (was 60.7% for that model). Validation average precision first ran out of memory (18M Python scores); the fork now computes it in numpy (`0f06aaf`).
+- **Training queue** (`scripts/train_queue.sh`, 2026-12-10 03:46 – 2026-12-11 08:24): 4 crops per photo for all consumer photos outside fold 4 (10,802 crops), per-fold CSVs, then 6 fine-tunes: two ResNet101 (`r101_v3_max`, `r101_v0_max`) and four ResNet50 (`r50_v{3,0,1,2}_max`, 45 epochs, lr 5e-5). Both ResNet101 runs early-stopped with best epoch 1: micro-AP on the scene validation crops is noisy, so the selection stopped too early.
+- **Screening** (`scripts/screen_models.py`): embeds the 9,804 references, the close-ups and the app-cropped scenes once per model (PyTorch fp16, with and without rot4), then scores single models and greedy ensembles from the cache. 19 models in about an hour. Two-sided top-1, fold 4:
+
+| Model | TTA | Close-ups | Scenes |
+|---|---|---|---|
+| r101_scene_ft | none / rot4 | 93.8% / 94.4% | 77.8% / 82.3% |
+| r50_v2_max (best single on scenes) | rot4 | 87.4% | 81.5% |
+| r101_v0_max | rot4 | 91.5% | 67.4% |
+| original ResNet101 (close-ups only) | rot4 | 94.7% | 62.0% |
+| r101_scene_ft + r50_v1/v2/v3_max + r101_v3_max | rot4 | **94.4%** | **86.3%** (top-5 96.2%) |
+
+  The "best" and "trained" (last) checkpoint of each fine-tune give identical scores. Models trained on close-ups only win on close-ups but lose 15–20 points on scenes.
+- **Served ensemble** (`classification_results/ensemble_scene5_rot4`): TensorRT fp16 engines for the four new members (56 MB per ResNet50, 92 MB per ResNet101), gallery of 9,804 × 10,240 dimensions. Through the deployed code: **94.25% top-1 / 99.84% top-5 on close-ups** (`evaluate_search.py`) and **85.9% / 96.3% on scenes** (`evaluate_pipeline.py`, `det_pad`), against 93.8% / 77.6% for `r101_scene_ft` alone.
+- **Web app**: `medicineai-web` runs with `--run_dir classification_results/ensemble_scene5_rot4`; `/health` reports `tensorrt ensemble of 5, tta rot4`. Uploads of 50 random close-up pairs: 46 at rank 1, 49 in the top 5, median 239 ms; 50 random scene pairs: 41 at rank 1, 46 in the top 5, median 281 ms (detector included).
+- **Still open**: real phone photos (several pills, hands, packaging); retraining the ResNet101s with model selection by top-1.
