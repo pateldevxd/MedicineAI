@@ -10,6 +10,8 @@ Two test sets, both held-out fold 4, both scored as the benchmark's simulated fr
 Stage 1 (embed): for every RUN[:CHECKPOINT], embed the 9804 reference images, the close-ups and
 the scene crops with the PyTorch checkpoint (fp16), with no TTA and with rot4 TTA (mean of the
 normalized embeddings of 4 rotations), and cache them in --cache. Existing caches are reused.
+Each scene set is also scored after blur, JPEG quality 30 and dimming (applied before detection);
+robust_top1 is the mean top-1 over close-ups and the four scene sets.
 Stage 2 (score): every single model, then a greedy forward ensemble search per TTA mode.
 An ensemble's similarity is the mean of its models' cosines (as evaluate_ensemble.py and the
 served ensembles).
@@ -57,9 +59,27 @@ class Images(Dataset):
         return load_image(self.paths[i])
 
 
-def scene_crops(cache):
-    """Crop every e2e scene like the web app; crops are cached as PNG (lossless)."""
-    out = cache / "scene_crops"
+def distort(img, variant):
+    """Phone-photo failure modes, as scripts/stress_test_app.py applies them."""
+    import io
+    from PIL import ImageEnhance, ImageFilter
+    if variant == "blur":
+        return img.filter(ImageFilter.GaussianBlur(2))
+    if variant == "dim":
+        return ImageEnhance.Brightness(img).enhance(0.45)
+    if variant == "jpeg30":
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=30)
+        return Image.open(buf).convert("RGB")
+    return img
+
+
+VARIANTS = ("blur", "jpeg30", "dim")
+
+
+def scene_crops(cache, variant=None):
+    """Crop every e2e scene (optionally distorted first) like the web app; crops are cached as PNG."""
+    out = cache / ("scene_crops" if variant is None else f"scene_crops_{variant}")
     labels = json.loads((E2E / "labels.json").read_text())
     scenes = labels["scenes"]
     paths = [out / Path(s["file"]).with_suffix(".png").name for s in scenes]
@@ -70,14 +90,14 @@ def scene_crops(cache):
         det = PillDetector()
         infos = []
         for s, p in zip(scenes, paths):
-            crop, info = det.crop(Image.open(E2E / "images" / s["file"]).convert("RGB"))
+            crop, info = det.crop(distort(Image.open(E2E / "images" / s["file"]).convert("RGB"), variant))
             crop.save(p)
             infos.append(info["used"])
         del det
         torch.cuda.empty_cache()
         info_file.write_text(json.dumps(dict(zip([s["file"] for s in scenes], infos)), indent=1))
     used = json.loads(info_file.read_text())
-    print("scene crops:", pd.Series(list(used.values())).value_counts().to_dict(), flush=True)
+    print(f"scene crops ({variant or 'clean'}):", pd.Series(list(used.values())).value_counts().to_dict(), flush=True)
     return labels, paths
 
 
@@ -116,6 +136,7 @@ def main():
     test = pd.read_csv(FOLDS / f"{PREFIX}_4.csv")
     labels, crop_paths = scene_crops(cache)
     scenes = labels["scenes"]
+    variant_paths = {v: [str(p) for p in scene_crops(cache, v)[1]] for v in VARIANTS}
 
     paths = ([str(DATA / "classification_data" / p) for p in ref["image_path"]]
              + [str(DATA / "classification_data" / p) for p in test["image_path"]]
@@ -135,6 +156,11 @@ def main():
             none, rot4 = embed_model(run_dir, ckpt, paths)
             np.savez(f, none=none, rot4=rot4)
             print(f"embedded {key} in {time.time() - t0:.0f} s", flush=True)
+        for v, vp in variant_paths.items():
+            fv = cache / "emb" / f"{key.replace(':', '__')}__{v}.npz"
+            if not fv.exists():
+                none, rot4 = embed_model(run_dir, ckpt, vp)
+                np.savez(fv, none=none, rot4=rot4)
         specs.append((key, f))
 
     # targets and pairs
@@ -152,14 +178,18 @@ def main():
     sets = {
         "closeup": (slice(n_ref, n_ref + n_close), torch.as_tensor(close_pairs, device=dev),
                     torch.as_tensor(close_truth[close_pairs[:, 0]], device=dev)),
-        "scene": (slice(n_ref + n_close, None), torch.as_tensor(scene_pairs, device=dev),
-                  torch.as_tensor(scene_truth[scene_pairs[:, 0]], device=dev)),
     }
+    n_scene = len(scenes)
+    for i, v in enumerate(("scene",) + tuple(f"scene_{v}" for v in VARIANTS)):
+        start = n_ref + n_close + i * n_scene
+        sets[v] = (slice(start, start + n_scene), torch.as_tensor(scene_pairs, device=dev),
+                   torch.as_tensor(scene_truth[scene_pairs[:, 0]], device=dev))
     emb = {}
     for key, f in specs:
         z = np.load(f)
+        zs = [np.load(cache / "emb" / f"{key.replace(':', '__')}__{v}.npz") for v in VARIANTS]
         for tta in ("none", "rot4"):
-            emb[key, tta] = torch.as_tensor(z[tta], device=dev)
+            emb[key, tta] = torch.as_tensor(np.concatenate([z[tta]] + [zv[tta] for zv in zs]), device=dev)
 
     @torch.no_grad()
     def evaluate(keys, tta):
@@ -178,22 +208,24 @@ def main():
             res[f"{name}_top1"] = float((top[:, 0] == truth).float().mean())
             res[f"{name}_top5"] = float((top == truth[:, None]).any(1).float().mean())
         res["mean_top1"] = (res["closeup_top1"] + res["scene_top1"]) / 2
+        res["robust_top1"] = float(np.mean([res[f"{n}_top1"] for n in sets]))
         return {k: round(v, 4) for k, v in res.items()}
 
     keys = [k for k, _ in specs]
     out = {"n_ref": n_ref, "n_closeup_pairs": len(close_pairs), "n_scene_pairs": len(scene_pairs),
            "single": {}, "greedy": {}}
-    print(f"\n{'model':38s} {'tta':5s} close@1 close@5 scene@1 scene@5", flush=True)
+    print(f"\n{'model':30s} {'tta':5s} close@1 scene@1 scene@5  blur@1 jpeg@1  dim@1 robust", flush=True)
     for k in keys:
         for tta in ("none", "rot4"):
             r = evaluate([k], tta)
             out["single"][f"{k}|{tta}"] = r
-            print(f"{k:38s} {tta:5s} {r['closeup_top1']:.4f}  {r['closeup_top5']:.4f}  "
-                  f"{r['scene_top1']:.4f}  {r['scene_top5']:.4f}", flush=True)
+            print(f"{k:30s} {tta:5s} {r['closeup_top1']:.4f}  {r['scene_top1']:.4f}  {r['scene_top5']:.4f}  "
+                  f"{r['scene_blur_top1']:.4f} {r['scene_jpeg30_top1']:.4f} {r['scene_dim_top1']:.4f} {r['robust_top1']:.4f}",
+                  flush=True)
 
     # greedy forward selection, separately for scene, close-up and mean top-1
     for tta in ("none", "rot4"):
-        for goal in ("scene_top1", "mean_top1", "closeup_top1"):
+        for goal in ("robust_top1", "mean_top1"):
             chosen, path = [], []
             while len(chosen) < min(args.max_ensemble, len(keys)):
                 best = max(((evaluate(chosen + [k], tta), k) for k in keys if k not in chosen),
@@ -209,7 +241,7 @@ def main():
         for c in itertools.combinations(keys, n):
             combos.append({"models": list(c), **evaluate(list(c), "rot4")})
     out["rot4_pairs_triples_top"] = {
-        goal: sorted(combos, key=lambda r: -r[goal])[:10] for goal in ("scene_top1", "mean_top1")}
+        goal: sorted(combos, key=lambda r: -r[goal])[:10] for goal in ("robust_top1", "mean_top1")}
     Path(args.out).write_text(json.dumps(out, indent=2))
     print(f"written: {args.out}")
 
