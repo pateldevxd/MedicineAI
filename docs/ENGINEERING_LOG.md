@@ -242,3 +242,15 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 - **Served ensemble** (`classification_results/ensemble_scene5_rot4`): TensorRT fp16 engines for the four new members (56 MB per ResNet50, 92 MB per ResNet101), gallery of 9,804 × 10,240 dimensions. Through the deployed code: **94.25% top-1 / 99.84% top-5 on close-ups** (`evaluate_search.py`) and **85.9% / 96.3% on scenes** (`evaluate_pipeline.py`, `det_pad`), against 93.8% / 77.6% for `r101_scene_ft` alone.
 - **Web app**: `medicineai-web` runs with `--run_dir classification_results/ensemble_scene5_rot4`; `/health` reports `tensorrt ensemble of 5, tta rot4`. Uploads of 50 random close-up pairs: 46 at rank 1, 49 in the top 5, median 239 ms; 50 random scene pairs: 41 at rank 1, 46 in the top 5, median 281 ms (detector included).
 - **Still open**: real phone photos (several pills, hands, packaging); retraining the ResNet101s with model selection by top-1.
+- **Stress test of the running app** (2026-12-13, `scripts/stress_test_app.py`, 100 random scene pairs uploaded through `/identify`):
+
+| Condition | Top-1 | Top-5 | Median per pair |
+|---|---|---|---|
+| Original scenes | 86% | 98% | 278 ms |
+| Upscaled to 4000 px (phone camera size) | 86% | 98% | 579 ms |
+| Tilted camera (perspective) | 85% | 97% | 308 ms |
+| Dim light (45% brightness) | 78% | 94% | 276 ms |
+| JPEG quality 30 | 71% | 90% | 274 ms |
+| Gaussian blur, radius 2 px | 60% | 86% | 307 ms |
+
+  Resolution and camera angle do not matter; blur and heavy compression are the weak spots, so out-of-focus photos are the main risk. Training-time blur and JPEG augmentation of the scene crops is the obvious next step.
