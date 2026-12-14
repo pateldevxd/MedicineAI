@@ -154,6 +154,66 @@ The embedding network (the only part needed at query time) is exported to ONNX a
 
 The TensorRT embeddings agree with PyTorch fp32 to a cosine similarity of at least 0.99996 on real test photos, and the engine scores the same on the held-out fold when run through the benchmark's own evaluator. The engine is 56 MB, against 115 MB for the fp32 ONNX model. Rows without a backbone are the ResNet50. The ResNet101 engine (92 MB) also matches PyTorch exactly on the held-out fold (minimum cosine 0.99997), and costs 1.8 ms more per photo.
 
+## Run the web app
+
+### On the Jetson where the models are trained (this project's device)
+
+```bash
+cd ~/MedicineAI
+source .venv/bin/activate
+
+# Start it in the terminal (Ctrl+C stops it)
+python scripts/serve_api.py --run_dir classification_results/ensemble_photo4
+# -> open http://127.0.0.1:8000  (API docs: http://127.0.0.1:8000/docs)
+```
+
+Or keep it running in the background as a systemd user service:
+
+```bash
+systemd-run --user --unit=medicineai-web --working-directory="$HOME/MedicineAI" \
+  --setenv=PYTHONUNBUFFERED=1 \
+  "$HOME/MedicineAI/.venv/bin/python" scripts/serve_api.py --run_dir classification_results/ensemble_photo4
+
+systemctl --user status medicineai-web       # is it running?
+journalctl --user -u medicineai-web -f       # live log
+systemctl --user stop medicineai-web         # stop it (start again with the systemd-run line above)
+curl -s 127.0.0.1:8000/health                # {"status":"ok", ... "backend":"tensorrt ensemble of 4", "detector":true}
+```
+
+It takes about 10 s to start (loading 4 TensorRT engines, the gallery and the detector) and uses about 1.6–1.8 GB of RAM, so stop it before training. The transient unit does not survive a reboot: run the `systemd-run` line again after one.
+
+**Open it from your laptop.** The app listens on localhost only. Forward the port over SSH and open http://127.0.0.1:8000 on the laptop:
+
+```bash
+ssh -L 8000:127.0.0.1:8000 <user>@<jetson-ip>
+```
+
+In VS Code Remote-SSH the port is forwarded automatically (Ports tab). `--host 0.0.0.0` makes it reachable on the local network instead; it has no login, so only do that on a trusted network.
+
+| Option | Use |
+|---|---|
+| `--run_dir DIR` | a single run or an ensemble directory (with `ensemble.json` and `gallery/`) |
+| `--port 8000` / `--host 127.0.0.1` | where it listens |
+| `--pytorch` | use `best_model.pth` instead of the TensorRT engines (slower, works without TensorRT) |
+| `--no_detector` | identify uploads as they are, without cropping |
+
+### From a fresh clone
+
+The trained weights, TensorRT engines and galleries (several GB) are not in git: `classification_results/` is ignored. After installing (see [Reproducing](#reproducing)) and either training the models or copying `classification_results/` from the Jetson, build what the app needs:
+
+```bash
+for RUN in r101_scene_ft r50_v2_photo r101_s_photo r50_v1_photo; do
+  python scripts/export_onnx.py classification_results/$RUN             # -> export/*.onnx
+  scripts/build_trt_engine.sh classification_results/$RUN fp16          # -> export/*_fp16.engine (rebuild per device)
+done
+python scripts/build_gallery.py classification_results/ensemble_photo4  # embed the 9,804 reference images
+python scripts/build_ndc_names.py --download                            # drug names from the FDA NDC directory
+python scripts/evaluate_search.py classification_results/ensemble_photo4  # check: 94.89% top-1 on held-out fold 4
+python scripts/serve_api.py --run_dir classification_results/ensemble_photo4
+```
+
+The detector is `classification_results/detector/best_model.pth` (`python scripts/train_detector.py`). Without a GPU or TensorRT, add `--pytorch` to `build_gallery.py` and `serve_api.py`.
+
 ## Try it: identify a pill
 
 ![Web app: a held-out test pair identified as Ramipril (Teva), ranked first, with the matching reference image](docs/images/web_demo.png)
@@ -215,7 +275,26 @@ curl -X POST 127.0.0.1:8000/identify -F front=@front.jpg -F back=@back.jpg -F k=
 | Two photos over HTTP (`/identify`) | about 50 ms (single ResNet50, no detector) |
 | Two uploads over HTTP, served ensemble (detector + 4 models) | about 240 ms (median of 100 scene pairs; 500 ms at 4000 px) |
 
-The model was trained on ePillID consumer photos, which are segmented 224×224 crops of a single pill. Photos taken differently, such as uncropped, several pills, or unusual lighting, go through the pill detector first. Accuracy on uncropped photos was measured on synthetic scenes (87.5% top-1 for a front + back pair); real phone photos with several pills, or the pill touching other objects, will score lower.
+The model was trained on ePillID consumer photos, which are segmented 224×224 crops of a single pill. Photos taken differently, such as uncropped, several pills, or unusual lighting, go through the pill detector first. Accuracy on uncropped photos was measured on synthetic scenes (87.5% top-1 for a front + back pair); real phone photos with several pills, or the pill touching other objects, will score lower (see [Real photos from the web](#real-photos-from-the-web)).
+
+### Real photos from the web
+
+As a last check, the served app was given freely licensed real photos of pills from Wikimedia Commons (one photo each, no back side). Of about 23 photos, only 4 showed a pill type that is in the 4,902-type gallery:
+
+| Photo | Rank of the right pill |
+|---|---|
+| Cialis 20 mg, one tablet on a table | **1** (score 0.88) |
+| Viagra, "Pfizer" side, cut off at the edge | 2 |
+| Nexium 40 mg, close-up of several capsules | 3 |
+| Nexium 40 mg, a pile of about 30 capsules | not in the top 5 |
+
+Four photos are too few for an accuracy figure, but they show the limits that matter for real use:
+
+1. **Coverage.** The gallery is the 4,902 US prescription pill types of ePillID (2019). Most photos found online show pills it does not contain: ibuprofen, other manufacturers' generics, non-US products. A real tool needs a gallery of current products, such as NIH/NLM reference images.
+2. **No "unknown pill" answer.** A pill that is not in the gallery still gets a confident answer (a Lupin sertraline tablet came back as levothyroxine), with scores of 0.65–0.79, not far below a correct match.
+3. **One pill per photo.** In a pile, the detector picks one capsule that is partly hidden or shows its blank side.
+
+So the best photo is one pill, sharp, imprint up, plus a second photo of the back. This is a research project, not a medical device: always confirm a pill with a pharmacist.
 
 ## Engineering highlights
 
@@ -330,7 +409,10 @@ python scripts/serve_api.py --run_dir $ENS
 - [x] Web app serves 2 ResNet101 + rotation TTA in TensorRT: 94.25% top-1, about 100 ms per front + back query
 - [x] Web app serves the scene ensemble (5 models, rotation TTA, detector): about 240–280 ms per front + back upload
 - [x] Phone-photo augmentation (blur, JPEG, dim light): served 4-model ensemble, 94.89% close-ups / 87.5% scenes, no TTA
-- [ ] Test on real phone photos (several pills, hands, packaging)
+- [x] Real photos from the web: right pill ranked 1st, 2nd and 3rd on three of four in-gallery photos; gallery coverage and unknown pills are the main limits
+- [ ] Not done: a gallery of current products, an "unknown pill" answer, several pills per photo
+
+**Status (December 2026): complete.** The served app is `classification_results/ensemble_photo4` with the original detector.
 
 ## Acknowledgements and data
 
