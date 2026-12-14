@@ -254,3 +254,23 @@ Test accuracy matches validation (89.3% vs 87.1% top-1), so model selection on f
 | Gaussian blur, radius 2 px | 60% | 86% | 307 ms |
 
   Resolution and camera angle do not matter; blur and heavy compression are the weak spots, so out-of-focus photos are the main risk. Training-time blur and JPEG augmentation of the scene crops is the obvious next step.
+
+## 2026-12-13 – 2026-12-14: Phone-photo augmentation and a more robust served ensemble
+
+- **Retraining** (fork `e65cac4`): `MEDICINEAI_PHOTO_AUG=1` adds Gaussian and motion blur, dim light and JPEG artefacts to consumer images during training; `MEDICINEAI_SELECT_METRIC=top1-acc` selects the checkpoint by validation top-1 instead of the noisy micro-AP. `scripts/train_queue_photo.sh` (systemd user unit `medicineai-photo`, 2026-12-13 05:12–15:38) fine-tuned `r101_s_photo`, `r50_v{2,1,3}_photo` (12 epochs) and `r101_v0_photo` (20 epochs) from the served members.
+- **Screening** (`scripts/screen_models.py`, `docs/report_data/screening_photo.json`): new and old members on close-ups and on clean, blurred (radius 2), JPEG-30 and dimmed (45%) app-cropped scenes. Ensembles ranked by `robust_top1`, the mean top-1 over the five sets. Best: `r101_scene_ft` + `r50_v2_photo` + `r101_s_photo` + `r50_v1_photo`, **no TTA**: close-ups 94.73%, scenes 87.54%, blur 63.42%, JPEG 70.61%, dim 82.27%, robust 0.797 (served `ensemble_scene5_rot4`: 0.784). Rotations no longer help this ensemble, so it needs 4 network passes per photo instead of 20.
+- **Detector with the same augmentation** (`classification_results/detector_photo`, batch 4, 5 epochs; batch 8 was OOM-killed): validation AP50 is unchanged (0.997), but on the e2e scenes it finds the pill far less often (`classification_results/detector_eval/compare.json`, top box on the target / IoU ≥ 0.5): clean 65% / 28% against 91% / 62% for the original detector, and worse under blur, JPEG and dim light too. The original detector stays.
+- **Served ensemble** (`classification_results/ensemble_photo4`, built by `build_photo4.sh`): TensorRT engines for the three new members, gallery of 9,804 vectors. Through the deployed code: **94.89% top-1 / 100% top-5 on close-ups** (`evaluate_search.py`) and **87.54% / 96.3% on scenes** (`evaluate_pipeline.py`, `det_pad`). `medicineai-web` serves it with the original detector; `/health` reports `tensorrt ensemble of 4, tta none`; 20/20 `/example` pairs rank 1, median 140 ms.
+- **Stress test of the running app** (`scripts/stress_test_app.py`, the same 100 scene pairs as before, top-1 / top-5 / median per pair):
+
+| Condition | Previous (`scene5_rot4`) | Served (`photo4`) |
+|---|---|---|
+| Original scenes | 86% / 98% / 278 ms | **88%** / 98% / 241 ms |
+| Upscaled to 4000 px | 86% / 98% / 579 ms | **88%** / 97% / 501 ms |
+| Tilted camera | 85% / 97% / 308 ms | 85% / 98% / 282 ms |
+| Dim light (45%) | 78% / 94% / 276 ms | **82%** / 94% / 240 ms |
+| JPEG quality 30 | 71% / 90% / 274 ms | **76%** / 91% / 230 ms |
+| Gaussian blur, radius 2 px | 60% / 86% / 307 ms | **64%** / 86% / 271 ms |
+
+  Every condition is equal or better, and the app is faster because it no longer rotates. Blur stays the weak spot: an out-of-focus photo loses about 24 points.
+- **Still open**: real phone photos (several pills, hands, packaging).
