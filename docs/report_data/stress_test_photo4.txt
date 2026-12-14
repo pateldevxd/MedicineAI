@@ -1,0 +1,6 @@
+original       top1 88/100  top5 98/100  median 241 ms
+phone 4000px   top1 88/100  top5 97/100  median 501 ms
+jpeg q30       top1 76/100  top5 91/100  median 230 ms
+blur r2        top1 64/100  top5 86/100  median 271 ms
+dim 45%        top1 82/100  top5 94/100  median 240 ms
+tilted camera  top1 85/100  top5 98/100  median 282 ms
