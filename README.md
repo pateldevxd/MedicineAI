@@ -2,7 +2,7 @@
 
 MedicineAI identifies prescription pills from photos. It takes a consumer photo of a pill, front and/or back, and retrieves the matching pill type from a reference gallery of **4,902 pill types**. It uses deep metric learning (a ResNet50 embedding network trained with combined classification and metric losses) and similarity search. All training, evaluation and retrieval run **on an 8 GB NVIDIA Jetson Orin NX edge device**, with no cloud GPU.
 
-> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Across four cross-validation models it scores **89.7% ± 0.3%**. A ResNet101 model reaches **93.3%** on its own, and an ensemble of the four ResNet50 models plus two ResNet101 models with rotation test-time augmentation reaches **94.7% top-1** (mAP 0.972). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API serve the two ResNet101 models with rotations in TensorRT (**94.25% top-1**, the same as the benchmark evaluator) and identify a pill from a front and back photo in about **100 ms** end to end, with drug names from the FDA NDC directory. A single ResNet101 (93.3%) answers in about 54 ms.
+> **Result:** on the held-out ePillID test fold, which was never used for training or model selection, the fine-tuned model reaches **89.3% top-1** and **99.8% top-5** two-sided retrieval accuracy over 4,902 pill types (mAP 0.942). Across four cross-validation models it scores **89.7% ± 0.3%**. A ResNet101 model reaches **93.3%** on its own, and an ensemble of the four ResNet50 models plus two ResNet101 models with rotation test-time augmentation reaches **94.7% top-1** (mAP 0.972). Training took about 5 hours on a Jetson Orin NX. Earlier small-batch runs reached **about 1%**. Exported to **TensorRT fp16**, the model embeds a photo in **3.4 ms** on the Jetson (4.7× faster than PyTorch), with identical test accuracy. A web app, CLI and REST API find the pill in an uncropped photo with a detector and identify it with a 4-model TensorRT ensemble fine-tuned for phone photos: **94.9% top-1** on held-out close-ups and **87.5%** on synthetic uncropped scenes, in about **240 ms** for a front and back photo, with drug names from the FDA NDC directory. A single ResNet101 (93.3%) answers in about 54 ms.
 
 ---
 
@@ -119,9 +119,25 @@ To test the whole pipeline, each held-out fold-4 photo was pasted, rotated, lit 
 |---|---|---|---|
 | 2× ResNet101 + rot4 (trained on close-ups only) | 94.25% | 67.7% | 85.6% |
 | ResNet101 fine-tuned on scene crops | 93.77% | 77.6% | 94.6% |
-| **5 scene fine-tuned models + rot4 (served)** | **94.25%** | **85.9%** | **96.3%** |
+| 5 scene fine-tuned models + rot4 | 94.25% | 85.9% | 96.3% |
+| **4 models, 3 of them also trained with phone-photo augmentation, no TTA (served)** | **94.89%** | **87.5%** | **96.3%** |
 
-The served ensemble (2× ResNet101, 3× ResNet50) was chosen by `scripts/screen_models.py`, which caches every model's embeddings once and then scores single models and greedy ensembles in seconds. TensorRT numbers through the deployed search code.
+Both ensembles were chosen by `scripts/screen_models.py`, which caches every model's embeddings once and then scores single models and greedy ensembles in seconds. TensorRT numbers through the deployed search code.
+
+**Phone-photo robustness.** A stress test of the app showed blur and heavy JPEG compression as the weak spots, so three members were fine-tuned again with blur, motion blur, dim light and JPEG artefacts on the training photos (`MEDICINEAI_PHOTO_AUG=1`, model selection by top-1). Screening then ranked ensembles by a robust score: mean top-1 over close-ups and clean, blurred, JPEG-30 and dimmed scenes. The served ensemble (`classification_results/ensemble_photo4`: `r101_scene_ft`, `r101_s_photo`, `r50_v1_photo`, `r50_v2_photo`) scores 0.797 against 0.784 for the previous one, and needs no rotations, so it runs 4 forward passes per photo instead of 20. Fine-tuning the detector with the same augmentation made it worse (it found the pill in 65% of scenes against 91%), so the original detector stays.
+
+Stress test of the running app, the same 100 synthetic scene pairs uploaded through `/identify` (`scripts/stress_test_app.py`), top-1 / top-5:
+
+| Condition | Previous ensemble | Served ensemble |
+|---|---|---|
+| Original scenes | 86% / 98% | **88% / 98%** |
+| Upscaled to 4000 px | 86% / 98% | **88% / 97%** |
+| Tilted camera | 85% / 97% | 85% / 98% |
+| Dim light (45%) | 78% / 94% | **82% / 94%** |
+| JPEG quality 30 | 71% / 90% | **76% / 91%** |
+| Gaussian blur, radius 2 px | 60% / 86% | **64% / 86%** |
+
+Blur is still the weak spot, so a sharp photo matters more than resolution or angle.
 
 ### On-device inference (TensorRT)
 
@@ -143,20 +159,19 @@ The TensorRT embeddings agree with PyTorch fp32 to a cosine similarity of at lea
 ![Web app: a held-out test pair identified as Ramipril (Teva), ranked first, with the matching reference image](docs/images/web_demo.png)
 
 ```bash
-RUN=classification_results/ensemble_scene5_rot4           # the served ensemble, or any single run directory
+RUN=classification_results/ensemble_photo4                # the served ensemble, or any single run directory
 python scripts/serve_api.py --run_dir $RUN                  # open http://127.0.0.1:8000
 ```
 
 The web page takes a front photo and an optional back photo and shows the top 5 pill types with drug name, strength, manufacturer, NDC code, match score and the closest reference image. **Try a test example** runs a random pair from the held-out test fold and marks the correct pill.
 
-The fine-tuned model embeds all 9,804 reference images (4,902 pill types) into a FAISS index. A query photo is matched against every reference image, scored per pill type, and with two photos the front and back scores are averaged. This is exactly the benchmark's scoring: run on the held-out fold, the tool reproduces the measured accuracy, **94.25% top-1 / 99.8% top-5** for the served ensemble. Uploads go through the pill detector first, so uncropped photos work too (85.9% top-1 on the synthetic test scenes, see above).
+The fine-tuned model embeds all 9,804 reference images (4,902 pill types) into a FAISS index. A query photo is matched against every reference image, scored per pill type, and with two photos the front and back scores are averaged. This is exactly the benchmark's scoring: run on the held-out fold, the tool reproduces the measured accuracy, **94.89% top-1 / 100% top-5** for the served ensemble. Uploads go through the pill detector first, so uncropped photos work too (87.5% top-1 on the synthetic test scenes, see above).
 
-`--run_dir` takes a single run or an ensemble directory: a folder with an `ensemble.json` and its own gallery. The served one combines five models fine-tuned on scene crops, each averaged over four rotations of each photo, exactly as `scripts/evaluate_ensemble.py` does:
+`--run_dir` takes a single run or an ensemble directory: a folder with an `ensemble.json` and its own gallery. The served one combines four models fine-tuned on scene crops, three of them with phone-photo augmentation, exactly as `scripts/evaluate_ensemble.py` does:
 
 ```json
-{"run_dirs": ["classification_results/r101_scene_ft", "classification_results/r50_v1_max",
-              "classification_results/r101_v3_max", "classification_results/r50_v2_max",
-              "classification_results/r50_v3_max"], "tta": "rot4"}
+{"run_dirs": ["classification_results/r101_scene_ft", "classification_results/r50_v2_photo",
+              "classification_results/r101_s_photo", "classification_results/r50_v1_photo"], "tta": "none"}
 ```
 
 | Served model (TensorRT fp16) | Held-out top-1 | One photo | Front + back photos |
@@ -198,9 +213,9 @@ curl -X POST 127.0.0.1:8000/identify -F front=@front.jpg -F back=@back.jpg -F k=
 | One photo: decode, embed, search 9,804 references, rank | about 28 ms (median of 30) |
 | Two photos through the CLI | about 45 ms (median of 30) |
 | Two photos over HTTP (`/identify`) | about 50 ms (single ResNet50, no detector) |
-| Two uploads over HTTP, served scene ensemble (detector + 5 models × 4 rotations) | about 240–280 ms (median of 50) |
+| Two uploads over HTTP, served ensemble (detector + 4 models) | about 240 ms (median of 100 scene pairs; 500 ms at 4000 px) |
 
-The model was trained on ePillID consumer photos, which are segmented 224×224 crops of a single pill. Photos taken differently, such as uncropped, several pills, or unusual lighting, go through the pill detector first. Accuracy on uncropped photos was measured on synthetic scenes (85.9% top-1 for a front + back pair); real phone photos with several pills, or the pill touching other objects, will score lower.
+The model was trained on ePillID consumer photos, which are segmented 224×224 crops of a single pill. Photos taken differently, such as uncropped, several pills, or unusual lighting, go through the pill detector first. Accuracy on uncropped photos was measured on synthetic scenes (87.5% top-1 for a front + back pair); real phone photos with several pills, or the pill touching other objects, will score lower.
 
 ## Engineering highlights
 
@@ -292,10 +307,10 @@ python scripts/make_scene_crops.py                           # detector crops of
 scripts/train_queue.sh                                       # fine-tune the models on scene crops
 python scripts/screen_models.py r101_scene_ft r50_v1_max ... # single models + ensembles, close-ups and scenes
 
-ENS=classification_results/ensemble_scene5_rot4              # contains ensemble.json (see above)
+ENS=classification_results/ensemble_photo4                    # contains ensemble.json (see above)
 python scripts/build_gallery.py $ENS                         # needs each member's TensorRT engine
-python scripts/evaluate_search.py $ENS                       # 94.25% top-1 on held-out fold 4 (close-ups)
-python scripts/evaluate_pipeline.py --run_dir $ENS           # 85.9% top-1 on the synthetic scenes
+python scripts/evaluate_search.py $ENS                       # 94.89% top-1 on held-out fold 4 (close-ups)
+python scripts/evaluate_pipeline.py --run_dir $ENS           # 87.5% top-1 on the synthetic scenes
 python scripts/serve_api.py --run_dir $ENS
 ```
 
@@ -314,6 +329,7 @@ python scripts/serve_api.py --run_dir $ENS
 - [x] Second ResNet101 (validation fold 0): 6-model ensemble + rotation TTA: **94.7%**
 - [x] Web app serves 2 ResNet101 + rotation TTA in TensorRT: 94.25% top-1, about 100 ms per front + back query
 - [x] Web app serves the scene ensemble (5 models, rotation TTA, detector): about 240–280 ms per front + back upload
+- [x] Phone-photo augmentation (blur, JPEG, dim light): served 4-model ensemble, 94.89% close-ups / 87.5% scenes, no TTA
 - [ ] Test on real phone photos (several pills, hands, packaging)
 
 ## Acknowledgements and data
